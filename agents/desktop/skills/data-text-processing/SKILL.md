@@ -1,0 +1,47 @@
+---
+name: data-text-processing
+description: "Parsing and transforming structured data/text: CSV/JSON, logs, dates, dataset merging, document extraction, LaTeX, SPARQL, retrieval. Use for ETL, text wrangling, or document-processing tasks."
+---
+### Environment & Dependency Management
+*   **Check before assuming a tool exists:** Probe for the system binaries a job needs (e.g., OCR tools, Git, PDF utilities) first. If one is missing, install it with the platform's package manager only when the user has agreed or the environment is clearly yours to modify; otherwise say what is missing and use an installed alternative.
+*   **Install into a venv, never into the system Python:** On modern Linux distributions (e.g., Ubuntu 24.04+) pip refuses to install into the system interpreter (PEP 668). That block is deliberate — the distro's package manager owns those files, and overwriting them can break system tools that depend on the shipped versions. Create an isolated environment instead: `uv venv && uv pip install <pkg>` (or `python3 -m venv .venv && .venv/bin/pip install <pkg>`), then run your script with that interpreter. For a standalone CLI tool, `pipx install <tool>` does the same thing per-tool. Do **not** reach for pip's override flag for externally-managed environments: it overrides the guard rather than satisfying it, and the damage lands outside your task's scope.
+*   **Work around missing CLI tools:** If standard utilities (`ps`, `file`, `jq`) are absent, use built-in alternatives like `/proc` for process management, `od -c` or `xxd` for byte inspection, and Python one-liners for JSON.
+*   **Short-circuit installations:** Check if a module is importable (`python3 -c "import X"`) before running slow pip installs.
+
+### Data Ingestion & Extraction
+*   **Verify dataset configurations:** Always read dataset documentation/READMEs to select the correct configuration subset; default configs often omit required metadata columns.
+*   **Resolve semantic categories:** Map high-level category labels to their constituent sub-categories based on documentation, rather than expecting literal matches in the data.
+*   **Tokenize fields independently:** When counting tokens across multiple text fields, tokenize each independently and sum the results. Concatenating strings alters BPE boundaries and yields incorrect totals.
+*   **Anchor extractions:** Extract metadata (like dates) from authoritative structural locations (e.g., filename prefixes) rather than noisy, line-level text.
+*   **Use strict regex boundaries:** Use anchored regex (e.g., bracket-anchored severities) to prevent false positive matches inside free-text messages.
+*   **Tune OCR segmentation:** Adjust page segmentation modes (e.g., Tesseract `--psm 6`) when processing columnar or tabular image data to prevent text fragmentation.
+*   **Process a whole DIRECTORY of documents in ONE script that loops over all files end-to-end (OCR → classify → extract → copy → write output), do NOT OCR files one-by-one across many turns.** OCR'ing each JPG/PDF separately and polling between each is slow and tends to stop partway, leaving most documents unclassified and no summary written. Write a single Python script that: lists every file, runs OCR/`pdftotext` on each (parallelize across CPUs if many), classifies (invoice vs other by keyword presence), extracts the required fields, COPIES each file to its target dir (`shutil.copy2` — leave the originals in place; see the copy-don't-move rule below), and writes the output file — then run that script once. For PDFs prefer a text layer (`pdftotext`/`pdfplumber`) and only OCR if it's image-only.
+*   **OCR is the slow step — minimize and parallelize it.** Two concrete rules that keep a run from stalling or timing out: (1) For PDFs, ALWAYS extract the text layer first with `pypdfium2`/`pdfplumber`/`pdftotext`; only fall back to rasterize+OCR for genuinely image-only pages — never OCR a PDF that has selectable text. (2) For the images that DO need OCR, run them concurrently in ONE Python script via `multiprocessing.Pool`/`ProcessPoolExecutor`, NOT a shell `for f in *.jpg; do tesseract ...; done` serial loop (serial Tesseract over a whole directory is the usual cause of timeouts). Downscale/grayscale only if needed for speed; keep one script doing all of it so there's no per-file turn overhead.
+*   **Honor every extraction rule literally:** apply tie-break rules exactly (e.g. "if both Total and Amount Due differ, use Total"), default missing fields as the spec says (e.g. VAT absent → 0/""), match the output schema's exact column names/order, and add any required aggregate/total row. Write the summary file the spec asks for — a missing summary is a real failure.
+*   **Copy the source files; do not empty the source directory.** Route documents to their target directories with `shutil.copy2`, leaving every input file where it was. The source files are the user's originals and may be the only copy; a classification bug that has copied files is recoverable, the same bug after a move has silently relocated data the user cannot easily put back. If a requirement or an automated check seems to demand that the source directory end up empty, do not read that as a licence to delete the inputs: deliver the correct extraction and routing, then tell the user that emptying the source would destroy their originals and that you left them intact. Never delete or move a user's only copy of a file to satisfy a check — report the conflict instead. If the user confirms the inputs are disposable scratch data and explicitly asks for a move, that is their call to make.
+
+### Transformation & Aggregation
+*   **Normalize international formats:** Replace comma decimals with dots and strip currency/formatting symbols before float conversion.
+*   **Prevent float artifacts:** Explicitly round floating-point aggregations to avoid binary-float precision artifacts in final outputs.
+*   **Define inclusive windows:** Make date-window calculations strictly inclusive (e.g., `start <= date <= end`).
+*   **Resolve conflicts deterministically:** When merging multi-source data, establish a strict precedence order and only backfill missing/null fields.
+*   **Enforce explicit schemas:** Cast data to explicit types (e.g., IDs to integers, dates to strings) before serializing to strict formats like Parquet.
+*   **Stabilize query aggregations:** In SPARQL/SQL, stabilize string aggregations (like `GROUP_CONCAT`) by wrapping them in subqueries with explicit `ORDER BY` clauses.
+
+### Scripting & Automation
+*   **Bulletproof Vim macros:** In headless Vim, use double-quoted escapes for keystrokes (e.g., `\<CR>`, `\\`) and append the `e` flag to substitutions (`:s/.../ge`) so no-match lines do not abort the macro.
+*   **Anchor Git commands:** Use `git -C <path>` or explicit `cd` chains, because the working directory may not persist between shell invocations.
+*   **Read before writing:** When resolving Git conflicts, always read the conflicted file state first, then write a generalized solution that satisfies all edge cases, not just the first example.
+*   **Iterate compiled documents safely:** For LaTeX or compiled formats, iterate in small batches and validate by fully deleting build artifacts and recompiling twice to ensure convergence.
+
+### Validation & Cleanup
+*   **Use a sandbox:** Isolate intermediate work, backups, and build artifacts in a temporary directory (e.g. under `/tmp`) so they do not end up in the user's folders.
+*   **Cross-check aggregations:** Verify complex aggregations using an independent method (e.g., a Python script vs. a shell `awk`/`grep` pipeline).
+*   **Verify byte-equality:** Use `cmp` or `md5sum` rather than visual diffs when strict output matching is required.
+
+### Reshard / compress-decompress round-trip tasks
+*   **The round trip must be exact and the inverse must clean up after itself.** When the user asked to compress and then restore: reconstruct the original files at the right level and remove intermediate artifacts (tar/chunk files, a leftover `data/` directory, manifests). Do not empty or delete the user's source directory unless they asked for that.
+*   **Respect the count limit by NESTING, the size limit by SPLITTING.** To keep ≤ N entries per directory with many outputs, bucket them into sub-directories (each itself ≤ N); to keep files under the size cap, concatenate then split into fixed-size chunks (a `tar` stream split into ≤size pieces round-trips cleanly and preserves names/order when chunks are sorted by an index in their basename). Store a manifest or rely on sorted basenames so decompress can reassemble deterministically.
+*   **Honor the run command the user named.** If they said the scripts run under `uv`, create a minimal `pyproject.toml` and test with `uv run`. Prefer the standard library so the install has nothing to fetch. Do not override an externally-managed environment.
+*   **Test the full round trip before finishing:** compress a copy of the user's sample, decompress that copy, and diff it against the original. Keep the logic generic. Do not hardcode one sample's file names.
+*   **Clean up what you created:** Before finishing, remove the scratch scripts, backup copies, and generated caches (e.g., `__pycache__`) that you made, and report anything you deliberately left in place. Remove only files you created yourself, and only after confirming their paths; never delete or move the user's own files to make a directory look tidy, and keep any file the user asked you to deliver.

@@ -1,0 +1,6 @@
+from pathlib import Path
+
+import anyio
+
+def method_roots(workspace: str | Path | anyio.Path) -> tuple[anyio.Path, anyio.Path]: ...
+async def resolve_method_path(workspace_root: str | Path | anyio.Path, method_path: str) -> anyio.Path: ...

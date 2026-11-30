@@ -1,0 +1,27 @@
+# Exact versions of the build backend used by `uv build --build-constraint` in the
+# publish job, so a release does not pick up whatever hatchling / hatch-vcs is
+# newest on the day. Regenerate with:
+#   uv pip compile - -o packaging/build-constraints.txt <<< "hatchling
+#   hatch-vcs"
+hatch-vcs==0.5.0
+hatchling==1.33.0
+    # via hatch-vcs
+packaging==26.3
+    # via
+    #   hatchling
+    #   setuptools-scm
+    #   vcs-versioning
+pathspec==1.1.1
+    # via hatchling
+pluggy==1.7.0
+    # via hatchling
+setuptools==84.2.1
+    # via setuptools-scm
+setuptools-scm==10.3.4
+    # via hatch-vcs
+tomlkit==0.15.2
+    # via hatchling
+trove-classifiers==2026.9.21.13
+    # via hatchling
+vcs-versioning==2.6.0
+    # via setuptools-scm

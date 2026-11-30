@@ -1,0 +1,493 @@
+"""AppData memory-area path helpers.
+
+Shared by Session, Gateway, and workspace tools. Lives outside
+``psi_agent.gateway`` so Session can import it without a circular import
+(``gateway`` → ``Session`` → ``conversation`` → here).
+
+``resolve_appdata_root`` uses ``platformdirs.user_data_dir`` (never hardcoded
+``%AppData%``). Todos, history and Gateway ``state/`` all live under this root,
+with legacy dual-read where noted.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+import anyio
+import platformdirs
+from loguru import logger
+
+from psi_agent._appname import appdata_dirname
+
+_APPDATA_ENV = "PSI_APPDATA"
+
+
+async def resolve_appdata_root(explicit: str = "") -> str:
+    """Absolute AppData (memory) root.
+
+    Priority: *explicit* CLI → ``PSI_APPDATA`` env → ``platformdirs.user_data_dir(PSI_APP_NAME)``.
+    """
+    raw = explicit.strip() or os.environ.get(_APPDATA_ENV, "").strip()
+    if raw:
+        return str(await anyio.Path(raw).resolve())
+    # Sync platformdirs call is path math only (no IO); fine inside async.
+    return str(await anyio.Path(platformdirs.user_data_dir(appname=appdata_dirname(), appauthor=False)).resolve())
+
+
+def legacy_todo_path(workspace: str, session_id: str) -> anyio.Path:
+    """Pre-AppData path: ``{workspace}/.psi/todos/{session_id}.json``."""
+    return anyio.Path(workspace) / ".psi" / "todos" / f"{session_id}.json"
+
+
+def appdata_todo_path(appdata_root: str, session_id: str) -> anyio.Path:
+    """AppData path: ``{appdata}/todos/{session_id}.json``."""
+    return anyio.Path(appdata_root) / "todos" / f"{session_id}.json"
+
+
+def appdata_todo_segments_path(appdata_root: str, session_id: str) -> anyio.Path:
+    """AppData path: ``{appdata}/todos/{session_id}.segments.json`` (sub-task history)."""
+    return anyio.Path(appdata_root) / "todos" / f"{session_id}.segments.json"
+
+
+async def resolve_todo_read_path(
+    *,
+    appdata_root: str,
+    workspace: str,
+    session_id: str,
+) -> anyio.Path:
+    """Dual-read: prefer AppData file if present, else legacy workspace file."""
+    primary = appdata_todo_path(appdata_root, session_id)
+    if await primary.is_file():
+        return primary
+    legacy = legacy_todo_path(workspace, session_id)
+    if await legacy.is_file():
+        return legacy
+    return primary
+
+
+def legacy_history_path(workspace: str, session_id: str) -> anyio.Path:
+    """Pre-AppData path: ``{workspace}/histories/{session_id}.jsonl``."""
+    return anyio.Path(workspace) / "histories" / f"{session_id}.jsonl"
+
+
+def appdata_history_path(appdata_root: str, session_id: str) -> anyio.Path:
+    """AppData path: ``{appdata}/histories/{session_id}.jsonl``."""
+    return anyio.Path(appdata_root) / "histories" / f"{session_id}.jsonl"
+
+
+def appdata_approval_path(appdata_root: str, session_id: str) -> anyio.Path:
+    """AppData path: ``{appdata}/approvals/{session_id}.json``.
+
+    The receiver set (revision + the rows the user was shown) that the user last approved
+    for this session. Kept beside the history, not in the browser: the desktop SPA is served
+    from a random port on every launch, so anything it stored itself would be lost on restart.
+    """
+    return anyio.Path(appdata_root) / "approvals" / f"{session_id}.json"
+
+
+def appdata_uploads_path(appdata_root: str, session_id: str) -> anyio.Path:
+    """AppData path: ``{appdata}/uploads/{session_id}.jsonl``.
+
+    Ledger of **inbound** files the server itself wrote for this session. One JSON
+    object per line; the current schema is version 2::
+
+        {"v": 2, "session_id": "...", "upload_id": "<32 hex>", "path": "...",
+         "display_name": "...", "sha256": "...", "size": 123,
+         "created_at": "<ISO-8601 timestamp>"}
+
+    ``ChatManager._save_upload`` appends to it at the moment the bytes land on disk.
+    Bytes and ledger line live and die together: when the append fails, ``ChatManager``
+    deletes the file it just wrote instead of leaving bytes nobody can authorize.
+    The download route trusts **only** these records, never a path string scraped
+    from message text: the previous source was ``[RECV:…]`` markers out of the
+    user's own message, so a user could name any file on the server and the route
+    would serve it.
+
+    **Legacy lines** written before the identity upgrade are bare ``{"path": ...}``.
+    They are not v2 records, so :func:`is_authorized_upload` stays false: a path
+    alone is not an identity. The preview route handles them separately. When
+    the file is still inside the upload root, that route opens it. When the
+    line exists but the file is gone, or the path leaves the upload root, the
+    route says the original contents cannot be verified.
+    """
+    return anyio.Path(appdata_root) / "uploads" / f"{session_id}.jsonl"
+
+
+#: The only shape of an upload id this module accepts. Generated by
+#: ``ChatManager._save_upload`` as ``uuid.uuid4().hex``.
+_UPLOAD_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+
+
+@dataclass(frozen=True, slots=True)
+class UploadRecord:
+    """One inbound file the server wrote for a session.
+
+    ``session_id`` is filled at ledger-write time; ``_save_upload`` does not know
+    which session the bytes belong to yet, so the record is created without it.
+    """
+
+    upload_id: str
+    path: str
+    display_name: str
+    sha256: str
+    size: int
+    created_at: str
+    session_id: str = ""
+
+    def to_json(self) -> dict[str, object]:
+        """The version-2 ledger line for this record."""
+        return {
+            "v": 2,
+            "session_id": self.session_id,
+            "upload_id": self.upload_id,
+            "path": self.path,
+            "display_name": self.display_name,
+            "sha256": self.sha256,
+            "size": self.size,
+            "created_at": self.created_at,
+        }
+
+
+def parse_upload_record(raw: str) -> UploadRecord | None:
+    """Parse one ledger line into a :class:`UploadRecord`, or ``None``.
+
+    ``None`` covers both legacy lines (no ``v`` / ``upload_id``) and malformed
+    lines. Both are *untrusted*, not merely "old": authorization must fail closed,
+    so callers cannot tell them apart on purpose.
+    """
+    try:
+        data = json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        return None
+    if not isinstance(data, dict) or data.get("v") != 2:
+        return None
+    upload_id = data.get("upload_id")
+    path = data.get("path")
+    display_name = data.get("display_name")
+    digest = data.get("sha256")
+    size = data.get("size")
+    created_at = data.get("created_at")
+    session_id = data.get("session_id", "")
+    if not (
+        isinstance(upload_id, str)
+        and _UPLOAD_ID_RE.fullmatch(upload_id)
+        and isinstance(path, str)
+        and path.strip()
+        and isinstance(display_name, str)
+        and isinstance(digest, str)
+        and isinstance(size, int)
+        and size >= 0
+        and isinstance(created_at, str)
+        and isinstance(session_id, str)
+    ):
+        return None
+    return UploadRecord(
+        upload_id=upload_id,
+        path=path,
+        display_name=display_name,
+        sha256=digest,
+        size=size,
+        created_at=created_at,
+        session_id=session_id,
+    )
+
+
+def _terminated_lines(data: bytes, *, source: str = "") -> list[str]:
+    """The ledger rows that end in ``\\n``, each decoded on its own; the unterminated tail is dropped.
+
+    ``ChatManager`` writes each row in one call ending in a newline, so bytes after the last
+    newline are an append that died midway. They are never trusted, even when they happen to
+    parse. The split is on bytes, **before** decoding: a tail cut inside a multi-byte UTF-8
+    character would otherwise make decoding the whole file raise and hide every earlier row.
+    A row that is not valid UTF-8 is skipped with a WARNING and the others still read. Split on
+    ``\\n`` only: ``str.splitlines`` also splits on U+2028, which ``ensure_ascii=False`` lets
+    through inside a path.
+    """
+    rows = data.split(b"\n")
+    rows.pop()  # what follows the last newline: b"" for a clean file, else a fragment
+    lines: list[str] = []
+    for index, row in enumerate(rows):
+        try:
+            lines.append(row.decode("utf-8"))
+        except UnicodeDecodeError as exc:
+            logger.warning(f"Skipping undecodable upload ledger row {index + 1} in {source!r}: {exc!r}")
+    return lines
+
+
+async def iter_upload_records(path: anyio.Path) -> AsyncIterator[UploadRecord]:
+    """Yield the trusted (v2) records in *path*; skip legacy/malformed lines.
+
+    A broken line is one upload's bookkeeping, not the whole ledger's: skipping it
+    keeps the remaining files downloadable. The loss is visible at DEBUG because
+    the same condition is already explained by :func:`parse_upload_record`.
+    """
+    try:
+        data = await path.read_bytes()
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        logger.warning(f"Cannot read upload ledger {str(path)!r}: {exc!r}")
+        return
+    for line in _terminated_lines(data, source=str(path)):
+        if not line.strip():
+            continue
+        record = parse_upload_record(line)
+        if record is None:
+            logger.debug(f"Skipping untrusted upload ledger line in {str(path)!r}")
+            continue
+        yield record
+
+
+def uploads_root_dir() -> Path:
+    """The directory ``ChatManager`` writes inbound files under (``~/Downloads/.psi``)."""
+    return Path.home() / "Downloads" / ".psi"
+
+
+def is_upload_path(raw: str) -> bool:
+    """Whether *raw* resolves inside the inbound-upload directory."""
+    if not raw.strip():
+        return False
+    try:
+        root = uploads_root_dir().resolve()
+        target = Path(raw).resolve()
+    except (OSError, RuntimeError):
+        return False
+    root_s = os.path.normcase(os.path.normpath(str(root)))
+    target_s = os.path.normcase(os.path.normpath(str(target)))
+    return target_s == root_s or target_s.startswith(root_s + os.sep)
+
+
+async def upload_record_for_path(
+    *,
+    appdata_root: str,
+    session_id: str,
+    path: str,
+) -> UploadRecord | None:
+    """The v2 record that authorizes *path* for *session_id*, or ``None``.
+
+    Shared by the download route and the retry-draft builder: both need
+    "which upload is this path?", and both must get the same answer.
+    """
+    if not appdata_root or not session_id or not path.strip():
+        return None
+    ledger = appdata_uploads_path(appdata_root, session_id)
+    requested = _resolved_norm(path)
+    async for record in iter_upload_records(ledger):
+        if record.session_id and record.session_id != session_id:
+            continue
+        if _resolved_norm(record.path) == requested:
+            return record
+    return None
+
+
+#: Chunk size for :func:`verify_upload_bytes`. The file is never held in memory whole.
+_VERIFY_CHUNK_BYTES = 1024 * 1024
+
+
+async def verify_upload_bytes(record: UploadRecord) -> Literal["ok", "changed", "missing"]:
+    """Whether the bytes on disk still match what the ledger recorded.
+
+    ``"missing"``: the file is gone. ``"changed"``: the size differs, or the size
+    matches but the sha256 does not (a same-length replacement). The size is
+    compared first so an obviously different file costs one ``stat`` instead of a
+    full read. The digest is computed in 1 MiB chunks.
+    """
+    target = anyio.Path(record.path)
+    try:
+        if (await target.stat()).st_size != record.size:
+            return "changed"
+        digest = hashlib.sha256()
+        async with await target.open("rb") as handle:
+            while chunk := await handle.read(_VERIFY_CHUNK_BYTES):
+                digest.update(chunk)
+    except FileNotFoundError:
+        return "missing"
+    if digest.hexdigest() != record.sha256.lower():
+        logger.warning(f"Upload {record.upload_id} no longer matches its recorded digest ({record.path!r})")
+        return "changed"
+    return "ok"
+
+
+async def is_authorized_upload(
+    *,
+    appdata_root: str,
+    session_id: str,
+    requested_path: str,
+) -> bool:
+    """Whether *requested_path* is one of *session_id*'s own v2 uploads."""
+    return (
+        await upload_record_for_path(
+            appdata_root=appdata_root,
+            session_id=session_id,
+            path=requested_path,
+        )
+        is not None
+    )
+
+
+def _legacy_upload_path(raw: str) -> str | None:
+    """The path on a pre-v2 ledger line, or ``None`` when the line is not one.
+
+    A trusted v2 line is not legacy. Malformed text is not a path either.
+    """
+    if parse_upload_record(raw) is not None:
+        return None
+    try:
+        data = json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    path = data.get("path")
+    if isinstance(path, str) and path.strip():
+        return path
+    return None
+
+
+async def legacy_upload_disposition(
+    *,
+    appdata_root: str,
+    session_id: str,
+    requested_path: str,
+) -> str:
+    """How a path-only ledger line relates to *requested_path*.
+
+    ``located``: this session's line names the path, the path stays inside the
+    upload root, and the file is still there. The preview may open those bytes.
+
+    ``unverifiable``: a matching line exists, but the file is gone or the path
+    is outside the upload root. The original contents cannot be checked.
+
+    ``absent``: no path-only line for this session matches. That is not a legacy
+    record; callers keep the ordinary "not an authorized upload" refusal.
+    """
+    if not appdata_root or not session_id or not requested_path.strip():
+        return "absent"
+    ledger = appdata_uploads_path(appdata_root, session_id)
+    requested = _resolved_norm(requested_path)
+    matched = False
+    try:
+        data = await ledger.read_bytes()
+    except FileNotFoundError:
+        return "absent"
+    except OSError as exc:
+        logger.warning(f"Cannot read upload ledger {str(ledger)!r}: {exc!r}")
+        return "absent"
+    for line in _terminated_lines(data, source=str(ledger)):
+        if not line.strip():
+            continue
+        legacy_path = _legacy_upload_path(line)
+        if legacy_path is None:
+            continue
+        if _resolved_norm(legacy_path) == requested:
+            matched = True
+            break
+    if not matched:
+        return "absent"
+    if not is_upload_path(requested_path):
+        return "unverifiable"
+    if not await anyio.Path(requested_path).is_file():
+        return "unverifiable"
+    return "located"
+
+
+def _resolved_norm(raw: str) -> str:
+    """Normalize case/separators **and** expand symlinks/``..`` for comparison."""
+    try:
+        resolved = Path(raw).resolve()
+    except (OSError, RuntimeError):
+        resolved = Path(raw)
+    return os.path.normcase(os.path.normpath(str(resolved)))
+
+
+async def resolve_history_read_path(
+    *,
+    appdata_root: str,
+    workspace: str,
+    session_id: str,
+) -> anyio.Path:
+    """Dual-read: prefer AppData history if present, else legacy workspace file."""
+    primary = appdata_history_path(appdata_root, session_id)
+    if await primary.is_file():
+        return primary
+    legacy = legacy_history_path(workspace, session_id)
+    if await legacy.is_file():
+        return legacy
+    return primary
+
+
+def legacy_state_dir() -> anyio.Path:
+    """Pre-AppData Gateway state dir: ``./state`` relative to process cwd."""
+    return anyio.Path("state")
+
+
+def legacy_state_latest_path() -> anyio.Path:
+    """Pre-AppData path: ``./state/latest.json`` (cwd-relative)."""
+    return legacy_state_dir() / "latest.json"
+
+
+def appdata_state_dir(appdata_root: str) -> anyio.Path:
+    """AppData path: ``{appdata}/state/``."""
+    return anyio.Path(appdata_root) / "state"
+
+
+def appdata_state_latest_path(appdata_root: str) -> anyio.Path:
+    """AppData path: ``{appdata}/state/latest.json``."""
+    return appdata_state_dir(appdata_root) / "latest.json"
+
+
+def appdata_secrets_path(appdata_root: str) -> anyio.Path:
+    """AppData path: ``{appdata}/secrets.json``.
+
+    Fallback store for secret **values** when the OS keyring is unavailable (see
+    ``gateway/_secret_store.py``). Owner-only permissions, plaintext contents.
+
+    Deliberately **not** under ``state/``: everything in there is snapshot data that is
+    copied to a timestamped file on every startup, and secret values must not be fanned
+    out into per-startup history copies. Sitting at the AppData root gives it exactly
+    one location, next to ``auth.enc.json``.
+    """
+    return anyio.Path(appdata_root) / "secrets.json"
+
+
+def appdata_ui_prefs_path(appdata_root: str) -> anyio.Path:
+    """AppData path: ``{appdata}/ui-prefs.json``.
+
+    Deliberately **not** under ``state/``: that dir holds ``latest.json`` (manager
+    snapshots) plus a timestamped copy per startup. UI preferences are neither a
+    manager snapshot nor worth versioning, so they sit at the AppData root.
+    """
+    return anyio.Path(appdata_root) / "ui-prefs.json"
+
+
+def appdata_schedule_approvals_path(appdata_root: str) -> anyio.Path:
+    """AppData path: ``{appdata}/schedule-approvals.json``.
+
+    At the AppData root for the same reason as ``ui-prefs.json``: neither a manager
+    snapshot nor worth a copy per startup.
+
+    Deliberately **not** under the workspace: this file records whether the user trusts
+    the schedules *in* a workspace, and the workspace is the untrusted side -- a project
+    that shipped its own approval file would walk through the gate it is supposed to
+    stop. Also deliberately not inside ``state/latest.json``, which is rewritten from the
+    live ai/session registries while an approval has to outlive any single session.
+    """
+    return anyio.Path(appdata_root) / "schedule-approvals.json"
+
+
+async def resolve_state_read_path(*, appdata_root: str) -> anyio.Path:
+    """Dual-read: prefer AppData ``state/latest.json``, else legacy cwd ``state/``."""
+    primary = appdata_state_latest_path(appdata_root)
+    if await primary.is_file():
+        return primary
+    legacy = legacy_state_latest_path()
+    if await legacy.is_file():
+        return legacy
+    return primary

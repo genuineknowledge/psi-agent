@@ -1,0 +1,22 @@
+# macOS and Linux. Run from the repository root:
+#   export PSI_AI_API_KEY=sk-...
+#   uv run psi-agent run examples/a-simple-bash-only/config.yml
+# Any of provider, model, api_key and base_url left out of the ai item is read
+# from PSI_AI_PROVIDER, PSI_AI_MODEL, PSI_AI_API_KEY and PSI_AI_BASE_URL.
+# On Windows use examples/a-simple-windows/config.yml.
+
+- type: ai
+  provider: openai
+  model: gpt-4o-mini
+  base_url: https://api.openai.com/v1
+  session_socket: ./ai.sock
+
+- type: session
+  workspace: ./examples/a-simple-bash-only
+  session_id: quickstart
+  channel_socket: ./channel.sock
+  ai_socket: ./ai.sock
+
+- type: channel
+  name: repl
+  session_socket: ./channel.sock

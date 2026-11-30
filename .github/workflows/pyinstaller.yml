@@ -1,0 +1,159 @@
+name: PyInstaller
+
+# Builds `psi-agent-pyinstaller-*` single-file executables. They are not official release packages.
+# Linux and Windows nightly; macOS too on Mondays, on tags and by dispatch.
+on:
+  push:
+    tags: ["v*"]
+  schedule:
+    - cron: "47 3 * * 0,2-6"
+    - cron: "47 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pyinstaller:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ github.event.schedule == '47 3 * * 0,2-6' && fromJSON('["ubuntu-latest","windows-latest"]') || fromJSON('["ubuntu-latest","windows-latest","macos-latest"]') }}
+    # agents/*/systems/system.py is exec'd by path, so the kernel modules it imports are
+    # not in the static import graph: collect psi_agent whole. sqlite3 and wave are
+    # imported only by agent-pack tools, for the same reason.
+    env:
+      PYINSTALLER_COMMON_FLAGS: >-
+        --onefile
+        --name psi-agent
+        --distpath pyinstaller-dist
+        --add-data src/psi_agent/gateway/desktop/spa-v2/dist:psi_agent/gateway/desktop/spa-v2/dist
+        --add-data src/psi_agent/i18n:psi_agent/i18n
+        --collect-submodules psi_agent
+        --hidden-import sqlite3
+        --hidden-import wave
+        --collect-submodules any_llm
+        --collect-submodules mcp
+        --collect-submodules serper_mcp_server
+        --collect-submodules pystray
+        --collect-submodules webview
+        --collect-all pypdfium2_raw
+        --collect-submodules pypdfium2
+        --collect-submodules docx
+        --collect-submodules pptx
+        --collect-submodules openpyxl
+        --collect-submodules readability
+        --collect-submodules markdownify
+        --collect-submodules pygount
+        --collect-submodules pygments
+        --collect-submodules git
+        --collect-submodules chardet
+        --collect-submodules hikari
+        --collect-submodules matplotlib
+        --collect-submodules antlr4
+        --collect-submodules json_repair
+        --collect-submodules keyring
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          resolution-strategy: lowest
+          python-version: "3.14"
+      - run: uv sync
+      - name: Inject official cloud defaults
+        env:
+          PSI_OFFICIAL_CLOUD_ORIGIN: ${{ secrets.PSI_OFFICIAL_CLOUD_ORIGIN }}
+        run: uv run python scripts/gen_official_defaults.py
+      - name: Check cloud origin consistency
+        run: uv run python scripts/check_cloud_origin_consistency.py
+      - name: Check legal HTML is in sync with docs
+        run: uv run python scripts/gen_legal_html.py --check
+      - run: uv pip install pyinstaller==6.22.3 "mcp[cli,rich,ws]==1.28.1" "any-llm-sdk[all]==1.26.0"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: src/psi_agent/gateway/desktop/spa-v2/package-lock.json
+      - run: npm ci
+        working-directory: src/psi_agent/gateway/desktop/spa-v2
+      - run: npm run build
+        working-directory: src/psi_agent/gateway/desktop/spa-v2
+      # Layer 1: the flags cover every kernel module the agent packs import.
+      - name: Check workspace kernel imports are covered by packaging flags
+        run: uv run python scripts/check_pyinstaller_workspace_imports.py
+      # Layer 2: those modules appear in the build log (onefile warn files list only what is missing).
+      - shell: bash
+        run: |
+          set -o pipefail
+          uv run pyinstaller --log-level DEBUG $PYINSTALLER_COMMON_FLAGS \
+            src/psi_agent/cli.py 2>&1 | tee pyinstaller-build.log
+      - name: Verify kernel modules landed in the bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          modules="$(uv run python scripts/check_pyinstaller_workspace_imports.py \
+            | sed -n 's/^  \(psi_agent[^ ]*\) .*/\1/p')"
+          if [ -z "$modules" ]; then
+            echo "::error::layer 1 produced no module list, so the layer 2 check is void"
+            exit 1
+          fi
+          missing=0
+          for module in $modules; do
+            if grep -qF "$module" pyinstaller-build.log; then
+              echo "OK  $module appears in the build log"
+            else
+              echo "::error::$module is not in the PyInstaller build log -- the flag is set but it was not collected into the bundle"
+              missing=$((missing + 1))
+            fi
+          done
+          [ "$missing" -eq 0 ] || exit 1
+      # Layer 3: a probe exe built with the same collection flags imports every module.
+      - name: Verify the frozen bundle can import what the workspace needs
+        shell: bash
+        run: |
+          set -euo pipefail
+          collect_flags="$(uv run python scripts/probe_frozen_workspace_imports.py --collect-flags)"
+          # shellcheck disable=SC2086  # word splitting is intended: these are separate flags
+          uv run pyinstaller --onefile --name import-probe \
+            --distpath probe-dist --workpath probe-build --specpath probe-build \
+            $collect_flags scripts/probe_frozen_workspace_imports.py
+          probe="probe-dist/import-probe"
+          [ -f "$probe" ] || probe="probe-dist/import-probe.exe"
+          "./$probe"
+      - name: Check bundle contents (kernel group)
+        shell: bash
+        run: uv run python scripts/check_bundle_contents.py pyinstaller-dist --group kernel
+      - name: Report bundle size
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Try .exe first: Git Bash's `[ -f psi-agent ]` also matches psi-agent.exe.
+          binary="pyinstaller-dist/psi-agent.exe"
+          [ -f "$binary" ] || binary="pyinstaller-dist/psi-agent"
+          bytes="$(uv run python -c "import sys,os;print(os.path.getsize(sys.argv[1]))" "$binary")"
+          echo "::notice::${{ matrix.os }} $binary = $bytes bytes ($((bytes / 1048576)) MiB)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: pyinstaller-build-log-${{ matrix.os }}
+          path: pyinstaller-build.log
+          if-no-files-found: warn
+          retention-days: 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: psi-agent-pyinstaller-${{ matrix.os }}
+          path: pyinstaller-dist/psi-agent
+          retention-days: 14
+        if: matrix.os != 'windows-latest'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: psi-agent-pyinstaller-${{ matrix.os }}
+          path: pyinstaller-dist/psi-agent.exe
+          retention-days: 14
+        if: matrix.os == 'windows-latest'

@@ -1,0 +1,22 @@
+# Windows. Run from the repository root in PowerShell:
+#   $env:PSI_AI_API_KEY = "sk-..."
+#   uv run psi-agent run examples/a-simple-windows/config.yml
+# Any of provider, model, api_key and base_url left out of the ai item is read
+# from PSI_AI_PROVIDER, PSI_AI_MODEL, PSI_AI_API_KEY and PSI_AI_BASE_URL.
+# Keep the \\.\pipe\... addresses as written; do not double the backslashes.
+
+- type: ai
+  provider: openai
+  model: gpt-4o-mini
+  base_url: https://api.openai.com/v1
+  session_socket: \\.\pipe\psi-ai
+
+- type: session
+  workspace: ./examples/a-simple-windows
+  session_id: quickstart
+  channel_socket: \\.\pipe\psi-chan
+  ai_socket: \\.\pipe\psi-ai
+
+- type: channel
+  name: repl
+  session_socket: \\.\pipe\psi-chan

@@ -1,0 +1,8 @@
+{
+  "name": "psi-agent-desktop-helpers",
+  "private": true,
+  "dependencies": {
+    "@playwright/mcp": "0.0.85",
+    "mcp-excalidraw-server": "2.2.0"
+  }
+}

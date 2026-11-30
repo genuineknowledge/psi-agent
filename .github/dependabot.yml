@@ -1,0 +1,39 @@
+# Security updates only: version-update PRs are disabled with a limit of 0.
+# Dependabot security updates are enabled in the repository's Code security settings.
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+    groups:
+      all-deps:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "pip"
+    directory: "/agents/desktop"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+    groups:
+      all-deps:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+
+  - package-ecosystem: "npm"
+    directory: "/src/psi_agent/gateway/desktop/spa-v2"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+    groups:
+      all-deps:
+        patterns:
+          - "*"

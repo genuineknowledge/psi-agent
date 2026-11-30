@@ -1,0 +1,177 @@
+[build-system]
+requires = ["hatchling", "hatch-vcs"]
+build-backend = "hatchling.build"
+
+[project]
+name = "psi-agent"
+dynamic = ["version"]
+description = "Process-isolated agent framework: AI, Session and Channel run as separate processes joined by sockets."
+readme = "README.md"
+authors = [{name = "Hao Zhang", email = "hzhangxyz@outlook.com"}]
+license = {text = "MIT"}
+requires-python = ">=3.12"
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: Libraries :: Application Frameworks",
+    "Typing :: Typed",
+]
+dependencies = [
+    "anyio>=4.14.2",
+    "aiohttp>=3.14.1",
+    "httpx>=0.27",
+    # Imported directly by _tls: a frozen macOS build has no readable system trust store.
+    "certifi>=2026.6.17",
+    "loguru>=0.7.3",
+    "tyro>=1.0.15",
+    "croniter>=6.2.4",
+    "pyyaml>=6.0.3",
+    "prompt-toolkit>=3.0.52",
+    "rich>=15.0.0",
+    # Pinned to one minor: any-llm changes request semantics in minor releases.
+    "any-llm-sdk>=1.26.0,<1.27.0",
+    "platformdirs>=4.10.1",
+    "keyring>=25.0.0",
+    # Windows ships no IANA timezone database for zoneinfo.
+    "tzdata>=2024.1; platform_system == 'Windows'",
+]
+
+[project.urls]
+Homepage = "https://github.com/genuineknowledge/psi-agent"
+Repository = "https://github.com/genuineknowledge/psi-agent"
+Issues = "https://github.com/genuineknowledge/psi-agent/issues"
+Product = "https://www.genuineknowledge.cn/haitun/"
+
+[project.optional-dependencies]
+telegram = ["python-telegram-bot[socks]>=22.8"]
+tray = ["pystray>=0.19.5", "pillow>=12.3.0"]
+webview = ["pywebview>=6.2.1"]
+# Third-party packages used by the bundled agents/desktop capability pack.
+# mcp 2.0 removed the lowlevel decorators serper-mcp-server applies at import time.
+mcp = ["mcp>=1.28.1,<2.0.0"]
+desktop = [
+    "psi-agent[mcp]",
+    "serper-mcp-server>=0.0.10",
+    "json-repair>=0.63.0,<0.64",
+    # PDFium's ABI and binaries change across majors.
+    "pypdfium2>=5.0,<6",
+    "python-docx>=1.2.0",
+    "python-pptx>=1.0.2",
+    "openpyxl>=3.1.5",
+    "readability-lxml>=0.8.4.1",
+    "markdownify>=1.2.3",
+    "pygount>=3.2.0",
+    "hikari>=2.5.0",
+    "matplotlib>=3.11.0",
+    "antlr4-python3-runtime>=4.13.2,<4.14",
+]
+
+[dependency-groups]
+extras = [
+    "psi-agent[telegram,tray,webview,desktop]",
+]
+dev = [
+    "pytest>=9.1.1",
+    "pytest-asyncio>=1.4.0",
+    "pytest-cov>=7.1.0",
+    "pytest-xdist>=3.8,<4",
+    "ruff>=0.15.22",
+    "ty>=0.0.61",
+]
+
+[tool.uv]
+# Replaces the default set wholesale, so dev must be listed too.
+default-groups = ["dev", "extras"]
+required-version = ">=0.13.10"
+
+[project.scripts]
+psi-agent = "psi_agent.cli:main"
+
+[tool.hatch.version]
+source = "vcs"
+# GitHub's zip/tarball has no .git; without this `pip install .` raises LookupError.
+fallback-version = "0.1.0"
+
+[tool.hatch.build.targets.sdist]
+artifacts = [
+    "src/psi_agent/gateway/desktop/spa-v2/dist/**/*",
+]
+exclude = [
+    "src/psi_agent/gateway/desktop/spa-v2/node_modules/**",
+    # Test-suite cache; gitignored, but hatch still packs ignored files it can see.
+    ".skills_prompt_snapshot.json",
+    # Written by the build itself; already present when building from an unpacked sdist.
+    "/PKG-INFO",
+    "/SDIST-INVENTORY.txt",
+]
+
+[tool.hatch.build.targets.sdist.hooks.custom]
+path = "packaging/hatch_inventory.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/psi_agent"]
+exclude = [
+    "src/psi_agent/**/AGENTS.md",
+    "src/psi_agent/**/.gitignore",
+    "src/psi_agent/gateway/desktop/spa-v2",
+]
+artifacts = [
+    "src/psi_agent/gateway/desktop/spa-v2/dist/**/*",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+extend-exclude = [
+    "agents/desktop/skills/method/method/generated",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "ASYNC", "SIM", "C4", "B", "RUF", "N", "T20", "PLC"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+addopts = ["--strict-markers", "-ra", "--cov"]
+markers = [
+    "schedule: schedule-based tests (> 30s)",
+    "sdist: builds and tests the unpacked source archive (slow)",
+]
+
+[tool.ty.environment]
+extra-paths = ["agents/desktop/skills/method"]
+
+[tool.ty.src]
+exclude = [
+    "agents/desktop/skills/method/method/generated",
+]
+
+[[tool.ty.overrides]]
+# Imports a bare module name after inserting agents/desktop/eval into sys.path.
+include = [
+    "tests/agents/desktop/test_prompt_behavior_cases.py",
+]
+
+[tool.ty.overrides.rules]
+unresolved-import = "ignore"
+
+[[tool.ty.overrides]]
+# Imports _tracked_files by bare name after inserting scripts/ into sys.path.
+include = [
+    "tests/deploy/test_license_denylist.py",
+]
+
+[tool.ty.overrides.rules]
+unresolved-import = "ignore"
+
+[tool.coverage.run]
+source = ["src/psi_agent"]

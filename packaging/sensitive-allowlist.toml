@@ -1,0 +1,112 @@
+# Intended identifiers that scripts/check_sensitive_content.py would otherwise report.
+#
+# Each [[allow]]:
+#   path    repository path, or "*" for any file. With value_sha256 it is a glob
+#           (``*`` stays inside one directory)
+#   value   the exact value the script reports
+#   value_sha256, kind
+#           instead of value: the sha256 (lowercase hex) of the reported value, and
+#           its kind (email, internal-host, ...). For false positives inside generated
+#           third-party code: the file is still scanned, only a hit with this kind and
+#           this digest under this path is let through, and the allowlist does not
+#           have to carry the string. An entry has value or value_sha256, never both.
+#   reason  why it is allowed. A reason starting with `pending-publisher-decision` (awaiting the
+#           publisher's decision) marks an undecided entry: the script exits 3,
+#           which CI tolerates on PRs and the publish job does not.
+#           Every field must be a non-empty string; a malformed entry fails the run
+#           (exit 1) instead of being read as decided.
+#
+# An entry that no longer matches anything fails the run, so the list cannot rot. The
+# one exception is an entry whose path ends in PKG-INFO: it is only expected to match
+# when the scanned tree has that file (an unpacked sdist), so it is not stale in a checkout.
+# A value_sha256 entry is likewise only expected to match in a built release archive (the
+# tree has files under spa-v2/dist/) or when some scanned file fits its glob: a checkout has
+# no dist/, but in a release archive an entry that matches nothing is stale, even when the
+# bundle it covered is gone.
+
+schema = 1
+
+# --- the company's published contact address -------------------------------------
+
+[[allow]]
+path = "*"
+value = "market@genuineknowledge.cn"
+reason = "the contact address the copyright holder publishes in the user agreement and privacy policy (spa-v2/legal/ and the HTML generated from it); a legal statement"
+
+# --- personal addresses: publisher decides ----------------------------------------
+
+[[allow]]
+path = "pyproject.toml"
+value = "hzhangxyz@outlook.com"
+reason = "the publisher decided to keep the package author address instead of a company address; it goes into the PyPI metadata"
+
+# The same address as the entry above, as it appears in the sdist: the build copies the
+# author from pyproject.toml into PKG-INFO. It is registered for that file only, and the
+# scan does not report it stale in a checkout that has no PKG-INFO.
+[[allow]]
+path = "PKG-INFO"
+value = "hzhangxyz@outlook.com"
+reason = "the project author contact, which the publisher confirmed as public"
+
+# --- documentation examples -------------------------------------------------------
+
+[[allow]]
+path = "agents/desktop/TOOLS.md"
+value = "192.168.1.100"
+reason = "placeholder example in the TOOLS.md template (home-server -> 192.168.1.100), not a real host"
+
+[[allow]]
+path = "agents/desktop/systems/prompt_sections.py"
+value = "192.168.1.100"
+reason = "a comment quoting the same TOOLS.md placeholder"
+
+[[allow]]
+path = "agents/desktop/skills/architecture-diagram/SKILL.md"
+value = "10.0.0.0"
+reason = "the VPC range 10.0.0.0/16 in an architecture diagram example, a generic example value"
+
+# --- the SSH connectivity check shown in two skill guides ----------------------------
+
+# ``ssh -T git@<code host>`` is a command, not an SSH remote path, so the scanner's
+# SSH-remote exemption (``git@host:path``, ``ssh://git@host``) does not cover it.
+[[allow]]
+path = "agents/desktop/skills/github-auth/SKILL.md"
+value = "git@github.com"
+reason = "the ssh -T git@github.com connectivity check in a skill guide; the code host's public SSH user, not a personal address"
+
+[[allow]]
+path = "agents/desktop/skills/github-repo-management/SKILL.md"
+value = "git@github.com"
+reason = "the same ssh -T connectivity check in another skill guide"
+
+# --- test fixtures ----------------------------------------------------------------
+
+[[allow]]
+path = "tests/psi_agent/gateway/test_management_local_only.py"
+value = "192.168.1.50"
+reason = "a remote caller in a test (a non-loopback peer under --listen 0.0.0.0) that checks private addresses are refused; not a real host"
+
+[[allow]]
+path = "tests/psi_agent/gateway/test_management_local_only.py"
+value = "10.0.0.7"
+reason = "a remote caller from another private range in the same test; not a real host"
+
+# --- minified third-party code in the built SPA ---------------------------------------
+
+# The release job runs ``npm run build`` before building the sdist, so the sdist carries
+# ``spa-v2/dist/assets/``. Those bundles are still scanned (a minifier can fold literals
+# into a value that never appeared in the source); only the two verified false positives
+# below are registered, by digest. If a library upgrade changes either string the entry
+# goes stale and the release fails until someone looks at the new hit.
+
+[[allow]]
+path = "src/psi_agent/gateway/desktop/spa-v2/dist/assets/*.js"
+kind = "internal-host"
+value_sha256 = "4dfa8e68fa2e7c6816a1da296641657d1c72b4706fd4b607a605dc90ab82dc12"
+reason = "minified third-party library code (highlight.js / pdf.js), not an identifier: the C# keyword list in highlight.js ends in .internal and reads as a host name"
+
+[[allow]]
+path = "src/psi_agent/gateway/desktop/spa-v2/dist/assets/*.mjs"
+kind = "email"
+value_sha256 = "02561fe5ce18077fed3321161755524639a26540e95527d7e685a7a77ba1edce"
+reason = "minified third-party library code (highlight.js / pdf.js), not an identifier: an obfuscated string table in the pdf.js worker"

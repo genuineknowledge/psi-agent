@@ -1,0 +1,43 @@
+[project]
+name = "psi-agent-desktop"
+version = "0.0.0"
+description = "The Haitun desktop capability pack for psi-agent: tools, skills, systems and schedules."
+readme = "README.md"
+requires-python = ">=3.12"
+
+# Third-party imports of this tree, found by scanning it. Lower bounds copy the root
+# pyproject: when both are installed together, different bounds make the resolver pick
+# versions that differ from the kernel's.
+dependencies = [
+    # The kernel, from this repository (see tool.uv.sources).
+    "psi-agent[desktop]",
+
+    "anyio>=4.14.2",
+    "loguru>=0.7.3",
+    "aiohttp>=3.14.1",
+    "pyyaml>=6.0.3",
+    "mcp>=1.28.1,<2.0.0",  # upper bound: see the root pyproject
+    "python-docx>=1.2.0",  # imported as docx
+    "httpx>=0.27",          # tools/_haibao_mcp.py
+    "antlr4-python3-runtime>=4.13.2,<4.14",  # skills/method/method/parser.py
+    "croniter>=6.2.4",      # tools/schedule_manage.py
+    "hikari>=2.5.0",        # tools/_discord_impl.py
+    "json-repair>=0.63.0,<0.64",             # tools/run_method.py
+    "markdownify>=1.2.3",   # tools/_fetch_impl.py
+    "openpyxl>=3.1.5",      # tools/write_excel.py
+    "platformdirs>=4.10.1", # tools/_browser_shared.py
+    "pygount>=3.2.0",       # tools/github.py
+    "pypdfium2>=5.0,<6",    # tools/_pdf_ocr.py
+    "readability-lxml>=0.8.4.1",  # imported as readability
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "pytest-asyncio>=1.4.0",
+]
+
+[tool.uv.sources]
+# The kernel and the pack share a repository. If they split, replace this path with a version
+# or git ref; the dependency list above stays as it is.
+psi-agent = { path = "../..", editable = true }

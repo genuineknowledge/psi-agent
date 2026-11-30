@@ -1,0 +1,32 @@
+# Allowlist for the repository boundary gate -- the baseline of pre-existing violations.
+#
+# Format: posix path relative to the repository root:violation type. Three types:
+#   kernel-literal         a product-name literal in the kernel tree
+#   agents-private-import  agents/ imports a private kernel module
+#   cross-tree-import      an import between two agent trees
+#
+# Hits inside this list only warn; hits outside it fail the build.
+# **This file should only ever get shorter.** After cleaning up a file's
+# violation, delete the corresponding line -- leaving a stale entry makes the
+# gate report an error, because the "pre-existing count is a number that
+# shrinks" design depends on the list staying in sync with reality.
+# `--prune` deletes stale entries automatically.
+#
+# For the rules, see the module docstring of scripts/check_repo_boundaries.py
+# Generate/refresh: python scripts/check_repo_boundaries.py --baseline
+#
+# Baseline when established: kernel-literal=13, agents-private-import=0, cross-tree-import=0
+
+src/psi_agent/_appname.py:kernel-literal
+src/psi_agent/_cloud_endpoints.py:kernel-literal
+src/psi_agent/gateway/AGENTS.md:kernel-literal
+src/psi_agent/gateway/_core_entry.py:kernel-literal
+src/psi_agent/gateway/_defaults.py:kernel-literal
+src/psi_agent/gateway/_openapi_core.py:kernel-literal
+src/psi_agent/gateway/server.py:kernel-literal
+src/psi_agent/i18n/__init__.py:kernel-literal
+src/psi_agent/runtime/AGENTS.md:kernel-literal
+src/psi_agent/runtime/_chat_manager.py:kernel-literal
+src/psi_agent/runtime/_session_manager.py:kernel-literal
+src/psi_agent/runtime/_summary_manager.py:kernel-literal
+src/psi_agent/runtime/_todo_manager.py:kernel-literal

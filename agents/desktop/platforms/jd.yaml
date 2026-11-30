@@ -1,0 +1,144 @@
+# 京东 —— agent 以用户身份读取其账户页面的接入定义
+#
+# 这一层是「平台怎么进」的数据：改平台不用改代码（扩场景=加数据，不改能力）。
+# 授权记录**不在这里** —— 那在 AppData 的 `{appdata}/saving/platforms.json`，
+# 因为它是运行期状态，不是出厂内容。
+
+key: jd
+name: 京东
+
+# 配置本身的核验日期。平台会改域名/改登录流程，过期了就该重新核。
+verified_at: "2026-09-17"
+
+home: "https://www.jd.com"
+
+# 「门」页面：需要登录才可达。未登录访问会自动跳到登录页，用户直接在那儿登录，
+# 登录成功后自动回到这里 —— 所以它同时是「打开以便登录」和「登录态探测」的入口。
+gate: "https://order.jd.com/center/list.action"
+
+# 落到这些 host 即判定「未登录」。这是 `report` 判定的**可信依据**。
+login_hosts:
+  - passport.jd.com
+
+notes: "订单页需登录；未登录会跳 passport.jd.com。"
+
+# 可读页面：agent 导航到 url 之后，用 `saving_read(target=...)` 把这一页读成事实。
+#
+# `markers` 是关键而不是装饰 —— 券包为空时这些容器**仍然在**（容器在、券不在 = 券包为空），
+# 而容器本身找不到，说明页面结构变了，必须降级成 unknown，绝不能当成「没有券」。
+# 两种情况在计数上完全一样，区分它们只能靠 markers。
+#
+# 一条读定义可以同时声明**两种抽取形态**（结算页本来就需要）：
+#
+#   形态一 · 重复的列表项 —— `item` + `fields`：一页 N 条同类东西（一张券一行）。
+#
+#   形态二 · 页面级的键值行 + 区块状态 —— `blocks`：页面级的行（商品总额 / 运费 / 共减，不是
+#           列表）+ 区块的状态（券区的三个页签、以及明确的空态「无可用优惠券」）。
+#
+#     blocks:
+#       - name: payment                       # 交给本体的事实名
+#         anchor: [".payment-summary"]        # 该区块本该存在的锚点（缺 -> page_shape_changed）
+#         item: [".payment-summary-item"]     # 行根，在锚点**里面**找
+#         label: ".payment-summary-item__title"
+#         value: ".payment-summary-item__price"
+#       - name: coupon_area
+#         anchor: [".quan-area"]
+#         states:
+#           empty: {sel: ['[class*="noData"]'], presence: true, evidence: [".coupon-item"]}
+#
+# 真实的写法见下面 `reads.checkout` —— 那一份在真机页面上逐个选择器核验过。
+#
+# 形态二的三条纪律（细节见 saving_read 的模块文档）：
+#   1. 锚点是 markers 的等价物，只是粒度到区块：任一声明的锚点 / 行根找不到 -> 整条读定义
+#      降级成 unknown，**不给半截事实**。所以锚点要选成「这一块真在就一定会有的那个东西」。
+#   2. 行只在锚点元素内部抽取 —— 这既是「证明区块在」，也是隐私闸门的第一道。
+#   3. **绝不抽取收货人 / 支付信息**：结算页同屏渲染收货人姓名、手机号、详细地址、银行卡后四位。
+#      不要把收货人 / 发票 / 支付模块写进 blocks，也不要让闸门去兜底。
+#
+# 带构建哈希的类名（形如 `xx-1a2b3c`）会随对方重新构建而变。两种对付办法，优先第一种：
+#   1. 前缀匹配 `[class*="noData"]` —— 前缀一般不含哈希，改版照样命中（结算页就是这么写的）。
+#   2. 候选列表 `[首选, 兜底]` —— 按顺序试，谁先命中用谁；报出来的键用首选（维护者要改的就是它）。
+# 直接把带哈希的名字写死是不行的：它今天命中，明天静默失效，而「读到空」会被下游当成「没有优惠」。
+#
+# `reads.checkout` 是在**真实结算页**上逐个选择器数过命中之后才写进来的
+# （要一个登录态、且购物车里有商品的活浏览器）。**没核验过的选择器不要写进出厂数据** ——
+# 那等于埋一颗定时炸弹。它也刻意只框价格与券：这一页同屏有大量收货人节点，
+# 锚点落到那儿就是泄露。
+reads:
+  coupons:
+    title: "已领券清单（券包）"
+    url: "https://quan.jd.com/user_quan.action"
+    host: "quan.jd.com"
+    path_prefix: "/user_quan.action"
+    verified_at: "2026-09-17"
+
+    # 页面必须具备的容器。缺任何一个 -> page_shape_changed（未知），而不是「空券包」。
+    markers: [".mod-coupon", ".coupon-items"]
+
+    # 单张券的根节点。
+    item: ".coupon-item"
+
+    # 字段名 -> 选择器。字段名就是交给本体的事实契约，改这里等于改契约。
+    #
+    # **这些字段怎么进「券叠加」的规则（只是说明，不影响选择器）**：
+    #   stackable    -> `可叠加性`。页面上有这个标记 = 该券可与其它券叠，可作 `可叠加依据`
+    #                   的原文证据（连来源 + 核验日期一起填）。**注意它的作用域**：只说明
+    #                   「与其它券」能叠，**不表示能与国补叠** —— 与国补的关系仍按「可叠性
+    #                   来自规则」处理，页面没说就对用户标 `[Cannot Confirm]`。
+    #   restrictions -> `适用品类` / `适用平台`（「限品类」「限平台」两类键值对）。
+    #                   这是**自由文本**，要归一成订单侧的 `品类` / `平台` 才用得上；
+    #                   归一不出来就**不要写**这两个字段 —— 引擎只做字面判定，猜出来的
+    #                   适用范围会安静地把不该排除的券排除掉。
+    #   threshold    -> 门槛交给 `voucher_rules` 从原文抠，本文件不解析数字。
+    # 结算页那一侧（`reads.checkout` 的 price_summary）有平台自己算的 **共减**，那是叠加
+    # 结果的权威值：读回来传 `saving_calc` 的 `observed_json`，让它与引擎预测比对。
+    fields:
+      unit: {sel: ".c-price em", note: "¥ 表示满减，折 表示折扣"}
+      amount: {sel: ".c-price strong", note: "满减金额，或折扣数（如 9.5）"}
+      kind: {sel: ".c-price .type", note: "券类型，如 东券"}
+      threshold: {sel: ".c-limit", note: "门槛，如 满49可用；折扣券还会带 最多减￥100"}
+      stackable: {sel: ".c-limit em.superpose-site", note: "可叠加标记"}
+      validity: {sel: ".c-time", note: "有效期，如 2026.09.16-2026.09.19"}
+      restrictions: {sel: ".c-range .range-item", many: true, kv: ["label", ".txt"], note: "限品类/限平台/券编号等键值对"}
+      use_url: {sel: ".op-btns a[href]", attr: "href", note: "去使用链接"}
+      expired: {sel: ".overdue-site", presence: true, note: "是否带「已过期」浮层"}
+
+  # 结算页(订单确认页)。逐个选择器在**活的页面**上数过命中(核验日期见 `verified_at`)。
+  #
+  # **只用不含构建哈希的选择器。** 这个页面上大量类名带构建哈希
+  # (.received-price-d3c3f7 / .jd-price-29f024 / .noData-531368 / .virtualAsset-8ba94b /
+  # .tabTitleItem-c5c106 ...) —— 它们会随对方重新构建而变, 写进出厂数据等于埋一颗
+  # 定时炸弹(将来会安静地读回空, 而"读回空"正是这个场景最贵的一类错)。
+  # 下面用的要么本身没有哈希, 要么是 `[class*="前缀"]` 匹配(前缀不变即命中)。
+  #
+  # **PII**: 这一页同屏有收货人姓名/手机号/详细地址/银行卡后四位(`[class*="consignee"]`
+  # 在页面上有几十处)。所以每个区块的锚点都框在**价格与券**上, 且 saving_read 的行只在其锚点
+  # 元素**内部**抽取 —— 收货人模块在锚点之外, 够不到; 返回层还有一道 PII 闸门兜底。
+  checkout:
+    title: "结算页（订单确认）"
+    url: "https://trade.jd.com/shopping/order/getOrderInfo.action"
+    host: "trade.jd.com"
+    path_prefix: "/shopping/order/getOrderInfo.action"
+    verified_at: "2026-09-18"
+
+    # 页面级身份: 这两个容器不在 = 不是结算页 -> page_shape_changed, 不是"没有价格"
+    markers: [".payment-summary", ".production-item"]
+
+    blocks:
+      # 付款详情三行: 商品总额 / 运费 / 共减(示例值: ￥100.00 / ￥6.00 / -￥10.00)。
+      # 负值走 `__price--red` 修饰类, 但文本本来就带 `-`, 所以只认基类即可。
+      - name: price_summary
+        anchor: [".payment-summary-inner", ".payment-summary"]
+        item: [".payment-summary-item"]
+        label: ".payment-summary-item__title"
+        value: ".payment-summary-item__price"
+
+      # 券区。无券时页面显示空态「无可用优惠券」。
+      # `evidence` 只在**没看见** `sel` 的时候才起作用（见 saving_read 注入的 JS）：没看见空态标、
+      # 但券的行真的在 -> 才敢回 `false`；两样都没看见 -> 这个键干脆不出现（不知道）。
+      # 少了 evidence，`empty: false` 会在「券模块整个没了」的页面上照回 —— 那正是最贵的一类
+      # 安静错误事实。所以这里**必须**带 evidence，而不是另立一个 has_rows。
+      - name: coupon_area
+        anchor: ['[class*="virtualAsset"]']
+        states:
+          empty: {sel: ['[class*="noData"]'], presence: true, evidence: [".coupon-item"]}

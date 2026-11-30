@@ -1,0 +1,8 @@
+# Text files are LF in the working tree on every platform. The sdist inventory holds a
+# sha256 of each file's bytes; a Windows checkout with core.autocrlf=true would turn
+# sources into CRLF, and an sdist built there would carry digests that differ from the
+# Linux release build (tests/test_sdist_contents.py checks this against the git blobs).
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.pdf binary

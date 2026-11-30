@@ -1,0 +1,79 @@
+# psi-agent session history
+histories/
+
+# Fusion Memory passive-writer checkpoints
+.fusion-memory/
+
+# gateway runtime state (contains AI api_key snapshots — never commit)
+state/
+
+# subagent runtime registry (spawned PIDs; not source)
+.psi/
+
+# system-prompt skills cache
+.skills_prompt_snapshot.json
+
+# python
+__pycache__/
+*.pyc
+
+skills/method/.pytest_cache/
+
+# multimodal API credentials (local dev only)
+.env.multimodal
+
+# local runtime env (credentials; never commit)
+.env
+
+methods/*
+!methods/.gitkeep
+# Reusable Method registry: commit canonical source and Markdown sidecars.
+!methods/registry/
+methods/registry/*
+!methods/registry/.gitkeep
+!methods/registry/*/
+methods/registry/*/*
+!methods/registry/*/*.method
+!methods/registry/*/*.g4
+!methods/registry/*/README.md
+!methods/registry/*/*.inputs.example.json
+!methods/registry/*/instructions/
+!methods/registry/*/instructions/*.md
+!methods/curated/
+!methods/curated/**/
+!methods/curated/**/METHOD.md
+methods/curated/**/runs/
+
+# Legacy Flow workspace data remains ignored except for its checked-in registry.
+flows/*
+!flows/.gitkeep
+!flows/workflows/
+flows/workflows/*
+!flows/workflows/.gitkeep
+!flows/workflows/*/
+flows/workflows/*/*
+!flows/workflows/*/*.workflow
+!flows/workflows/*/*.g4
+!flows/workflows/*/README.md
+!flows/workflows/*/*.inputs.example.json
+!flows/workflows/*/instructions/
+!flows/workflows/*/instructions/*.md
+!flows/curated/
+!flows/curated/**/
+!flows/curated/**/FLOW.md
+flows/curated/**/runs/
+
+# image generation output (placeholder / inference)
+generated/
+!skills/method/method/generated/
+!skills/method/method/generated/*.py
+
+# local scratch scripts (not source)
+tmp_*.py
+
+# iFLYTEK speech credentials and generated audio
+.env.xfyun
+generated/audio/
+
+# rendered chart PNGs (runtime output, also written by tests)
+charts/

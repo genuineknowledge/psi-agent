@@ -1,0 +1,41 @@
+# Test cases that are known to fail on one platform, and why.
+#
+# tests/conftest.py reads this file and deselects the listed ids on the named
+# platform. It is the only list: ci.yml's windows-tests / macos-tests jobs and the
+# CONTRIBUTING.md instructions no longer carry their own --deselect flags.
+#
+# Deliberately deselect, not skipif: a deselected id still shows up in the
+# deselected-<leg>.json report that scripts/coverage_report.py reads, so "this is
+# not covered on Windows" stays visible in CI output (see CONTRIBUTING.md).
+#
+# Each [[exclusion]]:
+#   id        full pytest node id, including any parametrize suffix ([asyncio]).
+#   platform  "windows" | "macos" | "linux"
+#   reason    one of the categories in CONTRIBUTING.md:
+#               "open-file-rename"   -- Windows cannot rename a file that is open
+#               "symlink-privilege"  -- creating a symlink needs admin / developer mode
+#               "unix-socket"        -- the code under test is the Unix-socket path itself
+#   detail    one line: what exactly fails.
+#
+# tests/test_platform_exclusions.py fails when an id no longer exists, so the list
+# cannot rot.
+
+schema = 1
+
+[[exclusion]]
+id = "tests/agents/desktop/test_fusion_memory_store.py::test_legacy_database_and_journal_are_backed_up_without_row_conversion"
+platform = "windows"
+reason = "open-file-rename"
+detail = "renames memory.sqlite3 while a connection holds it open: PermissionError [WinError 32]"
+
+[[exclusion]]
+id = "tests/agents/desktop/test_fusion_memory_store.py::test_version_one_database_with_unknown_table_is_migrated"
+platform = "windows"
+reason = "open-file-rename"
+detail = "renames memory.sqlite3 while a connection holds it open: PermissionError [WinError 32]"
+
+[[exclusion]]
+id = "tests/agents/desktop/test_fusion_memory_ingest.py::test_discover_current_history_rejects_cross_workspace_symlink[asyncio]"
+platform = "windows"
+reason = "symlink-privilege"
+detail = "setup creates a symlink, which needs admin or developer mode: OSError [WinError 1314]"

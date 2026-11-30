@@ -1,0 +1,38 @@
+# Entries in THIRD_PARTY_NOTICES.md that scripts/check_license_exceptions.py (and
+# tests/deploy/test_license_denylist.py) would otherwise reject: an AGPL / GPL / SSPL license, or license unknown (unknown).
+#
+# One [[exception]] per entry:
+#   section -- "python" | "npm" | "asset"
+#   name    -- package name (python / npm) or repository path (asset)
+#   license -- the license text exactly as THIRD_PARTY_NOTICES.md shows it. If the
+#              license changes, the exception stops applying and the test fails again,
+#              so a re-licensed dependency cannot ride on an old decision.
+#   reason  -- why it is acceptable. A reason starting with `pending-publisher-decision` (awaiting the
+#              publisher's decision) marks an undecided entry: the script exits 3, which CI
+#              tolerates on PRs and the publish job does not.
+#
+# All four fields must be non-empty strings; a malformed record fails the run
+# (exit 1) instead of being read as decided.
+# Every exception must match a current entry; stale ones fail the check.
+#
+# Every entry below is decided and accepted. Each reason matches its row in the
+# "Third-party components" table of docs/redistribution.md.
+
+[[exception]]
+section = "npm"
+name = "jszip"
+license = "(MIT OR GPL-3.0-or-later)"
+reason = "Accepted: dual-licensed, and the publisher uses it under MIT, which the dual license lets a licensee choose. A dependency of docx-preview and pptx-preview, shipped in the SPA build."
+
+[[exception]]
+section = "python"
+name = "clr-loader"
+license = "unknown"
+reason = "Accepted: all three license fields in the package metadata are empty, but dist-info/licenses/LICENSE inside its wheel is the MIT text, and that text governs. A dependency of pythonnet, Windows only (pywebview)."
+
+[[exception]]
+section = "python"
+name = "serper-mcp-server"
+license = "unknown"
+reason = "Accepted: all three license fields in the package metadata are empty; its PyPI project description says \"licensed under the MIT License\". A direct runtime dependency (search tool)."
+

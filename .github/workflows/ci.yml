@@ -1,0 +1,437 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+  schedule:
+    - cron: "17 3 * * 0,2-6"
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish this tag to PyPI (run on a v* tag)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  # Decides which jobs this run needs. Anything it cannot classify runs everything.
+  changes:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 5
+    outputs:
+      packaging: ${{ steps.diff.outputs.packaging }}
+      spa: ${{ steps.diff.outputs.spa }}
+      grammar: ${{ steps.diff.outputs.grammar }}
+      suites: ${{ steps.diff.outputs.suites }}
+      platforms: ${{ steps.diff.outputs.platforms }}
+      macos: ${{ steps.diff.outputs.macos }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+          SCHEDULE: ${{ github.event.schedule }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          all() {
+            for k in packaging spa grammar; do echo "$k=true"; done >> "$GITHUB_OUTPUT"
+            echo 'suites=["core","desktop","core-py312"]' >> "$GITHUB_OUTPUT"
+          }
+          if [ "$EVENT" = schedule ]; then
+            # Nightly skips everything when main has not moved since the last green nightly.
+            last="$(gh run list --workflow ci.yml --event schedule --status success --limit 1 --json headSha --jq '.[0].headSha // ""')"
+            if [ "$last" = "$GITHUB_SHA" ]; then
+              for k in packaging spa grammar platforms macos; do echo "$k=false"; done >> "$GITHUB_OUTPUT"
+              echo 'suites=[]' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ] || [ "${REF#refs/tags/}" != "$REF" ]; then
+            all
+            echo "platforms=true" >> "$GITHUB_OUTPUT"
+            # macOS runs weekly on schedule, always on tags and dispatch.
+            [ "$SCHEDULE" = "17 3 * * 0,2-6" ] && echo "macos=false" >> "$GITHUB_OUTPUT" || echo "macos=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "platforms=$FULL_LABEL" >> "$GITHUB_OUTPUT"
+          echo "macos=$FULL_LABEL" >> "$GITHUB_OUTPUT"
+          if [ "$FULL_LABEL" = true ] || ! files="$(git diff --name-only "$BASE" HEAD 2>/dev/null)"; then
+            all; exit 0
+          fi
+          added="$(git diff --name-only --diff-filter=ADR "$BASE" HEAD)"
+          has() { grep -qE "$1" <<<"$files" && echo true || echo false; }
+          packaging=$(has '^(pyproject\.toml|uv\.lock|packaging/|scripts/_inventory\.py|tests/test_sdist_contents\.py|\.github/)')
+          [ -n "$added" ] && packaging=true
+          {
+            echo "packaging=$packaging"
+            echo "spa=$(has '^(src/psi_agent/gateway/desktop/spa-v2/|\.github/)')"
+            echo "grammar=$(has '^(agents/desktop/skills/method/(grammar|method/generated)/|\.github/)')"
+            # 3.12 runs after merge, or on a PR that changes CI or dependencies.
+            if [ "$EVENT" = push ] || [ "$(has '^(\.github/|pyproject\.toml|uv\.lock)')" = true ]; then
+              echo 'suites=["core","desktop","core-py312"]'
+            else
+              echo 'suites=["core","desktop"]'
+            fi
+          } >> "$GITHUB_OUTPUT"
+
+  lint:
+    needs: changes
+    if: needs.changes.outputs.suites != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          resolution-strategy: lowest
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          python-version: "3.14"
+      - name: Lockfiles match their pyproject.toml
+        run: |
+          uv lock --check
+          uv lock --check --directory agents/desktop
+      - run: uv sync
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run ty check .
+      - name: Third-party notices are current
+        run: uv run python scripts/gen_third_party_notices.py --check
+
+      - name: Document paths and commands resolve
+        run: uv run python scripts/check_doc_references.py
+      - name: Kernel literals, private imports and cross-tree imports
+        run: uv run --no-project python scripts/check_repo_boundaries.py
+      # Exit 3 means an entry is still marked pending. Only publish treats that as a failure.
+      - name: No unregistered personal or internal identifiers
+        run: uv run --no-project python scripts/check_sensitive_content.py || [ $? -eq 3 ]
+      - name: No unregistered license exceptions
+        run: uv run --no-project python scripts/check_license_exceptions.py || [ $? -eq 3 ]
+  sdist:
+    needs: changes
+    if: needs.changes.outputs.packaging == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          resolution-strategy: lowest
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          python-version: "3.14"
+      - run: uv sync
+      # `-o testpaths=` must come before the paths, or pytest ignores them.
+      - name: Unpacked sdist passes every check without git
+        run: uv run pytest -o testpaths= tests/test_sdist_contents.py -m sdist -q --no-cov
+
+  tests:
+    needs: changes
+    if: needs.changes.outputs.suites != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.changes.outputs.suites) }}
+        include:
+          - suite: core
+            path: tests
+            python: "3.14"
+          - suite: desktop
+            path: agents/desktop/tests
+            python: "3.14"
+          - suite: core-py312
+            path: tests
+            python: "3.12"
+    steps:
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          resolution-strategy: lowest
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          python-version: ${{ matrix.python }}
+      - run: uv sync
+      - name: Run suite
+        shell: bash
+        env:
+          PSI_DESELECTED_REPORT: deselected-${{ matrix.suite }}.json
+        run: |
+          set -o pipefail
+          uv run pytest -o testpaths= --no-cov -q -p no:cacheprovider -n auto -m "not sdist" \
+            --junitxml="junit-${{ matrix.suite }}.xml" \
+            "${{ matrix.path }}" 2>&1 | tee "pytest-${{ matrix.suite }}.log"
+      - name: Write job summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### tests / ${{ matrix.suite }}"
+            echo '```'
+            tail -n 5 "pytest-${{ matrix.suite }}.log" 2>/dev/null || echo "no pytest log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: junit-${{ matrix.suite }}
+          path: |
+            junit-${{ matrix.suite }}.xml
+            deselected-${{ matrix.suite }}.json
+          if-no-files-found: ignore
+
+  # Nightly, on tags, by dispatch, or on a PR labelled ci:full. Known platform
+  # failures are listed in tests/platform_exclusions.toml.
+  windows-tests:
+    needs: changes
+    if: needs.changes.outputs.platforms == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          resolution-strategy: lowest
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          python-version: "3.14"
+      - run: uv sync
+      # Serial: several tests use fixed pipe and database names and collide under -n.
+      - name: Run suite
+        shell: bash
+        env:
+          PSI_DESELECTED_REPORT: deselected-windows.json
+        run: |
+          set -o pipefail
+          uv run pytest -o testpaths= --no-cov -q -p no:cacheprovider -m "not sdist" \
+            --junitxml=junit-windows.xml \
+            tests agents/desktop/tests 2>&1 | tee pytest-windows.log
+      - name: Write job summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### windows-tests"
+            echo '```'
+            tail -n 5 pytest-windows.log 2>/dev/null || echo "no pytest log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: junit-windows
+          path: |
+            junit-windows.xml
+            deselected-windows.json
+          if-no-files-found: ignore
+
+  macos-tests:
+    needs: changes
+    if: needs.changes.outputs.macos == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          resolution-strategy: lowest
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          python-version: "3.14"
+      - run: uv sync
+      - name: Run suite
+        shell: bash
+        env:
+          PSI_DESELECTED_REPORT: deselected-macos.json
+        run: |
+          set -o pipefail
+          uv run pytest -o testpaths= --no-cov -q -p no:cacheprovider -m "not sdist" \
+            --junitxml=junit-macos.xml \
+            tests agents/desktop/tests 2>&1 | tee pytest-macos.log
+      - name: Write job summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### macos-tests"
+            echo '```'
+            tail -n 5 pytest-macos.log 2>/dev/null || echo "no pytest log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: junit-macos
+          path: |
+            junit-macos.xml
+            deselected-macos.json
+          if-no-files-found: ignore
+
+  spa:
+    needs: changes
+    if: needs.changes.outputs.spa == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: src/psi_agent/gateway/desktop/spa-v2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: src/psi_agent/gateway/desktop/spa-v2/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      # `vitest run a b` exits 0 when only some of the named files exist;
+      # tests/ci/test_workflows.py checks that every listed file is present.
+      - name: vitest (security gate)
+        run: >
+          npx vitest run
+          src/services/renderMd.sanitize.test.ts
+          src/utils/renderBlobPreview.html.test.ts
+      - name: vitest
+        run: npm test
+
+  # The Method parser is ANTLR-generated and checked in. Different ANTLR versions
+  # emit different code, so the version stays pinned.
+  antlr:
+    needs: changes
+    if: needs.changes.outputs.grammar == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: "11"
+      - name: Install ANTLR tools
+        run: pip install antlr4-tools==0.2.2
+      - name: Verify Method generated sources
+        working-directory: agents/desktop/skills/method
+        run: |
+          output="$RUNNER_TEMP/method-generated"
+          mkdir "$output"
+          antlr4 -v 4.13.2 \
+            -Dlanguage=Python3 -no-listener -Xexact-output-dir \
+            -o "$output" grammar/Method.g4
+          diff -u method/generated/MethodLexer.py "$output/MethodLexer.py"
+          diff -u method/generated/MethodParser.py "$output/MethodParser.py"
+
+  # The only check to mark as required. Skipped jobs pass; failed or cancelled ones fail it.
+  ci-ok:
+    if: always()
+    needs: [changes, lint, sdist, tests, windows-tests, macos-tests, spa, antlr]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every needed job succeeded or was skipped
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: test "$FAILED" = false
+
+  publish:
+    needs: [lint, sdist, tests, windows-tests, macos-tests, spa, antlr]
+    # A tag alone does not publish: start CI by hand on the tag with publish ticked.
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      # Full history so hatch-vcs and the wheel check can resolve the tag and its commits.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: junit-*
+          path: test-reports
+      - name: Test coverage by OS
+        run: >
+          python3 scripts/coverage_report.py test-reports
+          --summary "$GITHUB_STEP_SUMMARY"
+          --json coverage-record.json
+      - name: Inject official cloud defaults
+        env:
+          PSI_OFFICIAL_CLOUD_ORIGIN: ${{ secrets.PSI_OFFICIAL_CLOUD_ORIGIN }}
+        run: python3 scripts/gen_official_defaults.py
+      - name: Check cloud origin consistency
+        run: python3 scripts/check_cloud_origin_consistency.py
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: src/psi_agent/gateway/desktop/spa-v2/package-lock.json
+      - run: npm ci
+        working-directory: src/psi_agent/gateway/desktop/spa-v2
+      - run: npm run build
+        working-directory: src/psi_agent/gateway/desktop/spa-v2
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          resolution-strategy: lowest
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          python-version: "3.14"
+      - run: uv build --build-constraint packaging/build-constraints.txt
+      # hatch silently builds without the SPA when spa-v2/dist is missing.
+      - name: Artifacts carry the tag version and the SPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          wheel="dist/psi_agent-${version}-py3-none-any.whl"
+          test -f "dist/psi_agent-${version}.tar.gz"
+          test -f "$wheel"
+          unzip -l "$wheel" | grep -q 'psi_agent/gateway/desktop/spa-v2/dist/index.html'
+      - name: Sdist matches its inventory
+        run: uv run --no-project python scripts/_inventory.py verify-sdist dist/*.tar.gz
+      - name: Sdist has no unregistered or pending identifiers
+        run: |
+          mkdir "$RUNNER_TEMP/sdist"
+          tar -xzf dist/*.tar.gz -C "$RUNNER_TEMP/sdist" --strip-components=1
+          uv run --no-project python scripts/check_sensitive_content.py --repo "$RUNNER_TEMP/sdist"
+      - name: No pending license exceptions
+        run: uv run --no-project python scripts/check_license_exceptions.py
+      - name: Wheel matches the tagged source
+        run: uv run --no-project python scripts/check_wheel_matches_source.py dist/*.whl --ref "$GITHUB_REF_NAME"
+      # Written outside dist/ so the PyPI upload does not try to publish it.
+      - name: Build release manifest
+        run: >
+          uv run --no-project python scripts/build_release_manifest.py --dist dist
+          --ref "$GITHUB_REF_NAME" --tests coverage-record.json -o release-manifest.json
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: release-manifest.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-manifest
+          path: release-manifest.json
+      # Trusted publishing uploads PEP 740 attestations by default; keep them on.
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

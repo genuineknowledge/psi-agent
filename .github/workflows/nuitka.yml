@@ -1,0 +1,97 @@
+name: Nuitka
+
+# Builds unsigned `psi-agent-nuitka-*` executables. They are not official release packages.
+# Manual only: a run takes one to two hours per platform and nothing downstream uses it.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: nuitka-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  nuitka:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      NUITKA_COMMON_FLAGS: >-
+        --mode=app
+        --output-dir=nuitka-dist
+        --output-filename=psi-agent
+        --assume-yes-for-downloads
+        --include-data-dir=src/psi_agent/gateway/desktop/spa-v2/dist=psi_agent/gateway/desktop/spa-v2/dist
+        --include-package=any_llm
+        --include-package=mcp
+        --include-package=serper_mcp_server
+        --include-package=pystray
+        --include-package=pypdfium2
+        --include-package=pypdfium2_raw
+        --include-package-data=pypdfium2_raw
+        --include-package=docx
+        --include-package=pptx
+        --include-package=openpyxl
+        --include-package=readability
+        --include-package=markdownify
+        --include-package=pygount
+        --include-package=pygments
+        --include-package=git
+        --include-package=chardet
+        --include-package=hikari
+        --include-package=matplotlib
+        --include-package=antlr4
+        --include-package=json_repair
+        --include-package=keyring
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          resolution-strategy: lowest
+          python-version: "3.14"
+      - run: uv sync
+      - name: Inject official cloud defaults
+        env:
+          PSI_OFFICIAL_CLOUD_ORIGIN: ${{ secrets.PSI_OFFICIAL_CLOUD_ORIGIN }}
+        run: uv run python scripts/gen_official_defaults.py
+      - name: Check cloud origin consistency
+        run: uv run python scripts/check_cloud_origin_consistency.py
+      - run: uv pip install nuitka==4.3.5
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: src/psi_agent/gateway/desktop/spa-v2/package-lock.json
+      - run: npm ci
+        working-directory: src/psi_agent/gateway/desktop/spa-v2
+      - run: npm run build
+        working-directory: src/psi_agent/gateway/desktop/spa-v2
+      - shell: bash
+        run: uv run python -m nuitka $NUITKA_COMMON_FLAGS src/psi_agent/cli.py
+        if: matrix.os == 'ubuntu-latest'
+      - shell: bash
+        run: uv run python -m nuitka $NUITKA_COMMON_FLAGS --output-folder-name=psi-agent --macos-app-name=psi-agent src/psi_agent/cli.py
+        if: matrix.os == 'macos-latest'
+      - shell: bash
+        run: uv run python -m nuitka $NUITKA_COMMON_FLAGS --clang src/psi_agent/cli.py
+        if: matrix.os == 'windows-latest'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: psi-agent-nuitka-${{ matrix.os }}
+          path: nuitka-dist/psi-agent
+        if: matrix.os == 'ubuntu-latest'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: psi-agent-nuitka-${{ matrix.os }}
+          path: nuitka-dist/psi-agent.app
+        if: matrix.os == 'macos-latest'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: psi-agent-nuitka-${{ matrix.os }}
+          path: nuitka-dist/psi-agent.exe
+        if: matrix.os == 'windows-latest'

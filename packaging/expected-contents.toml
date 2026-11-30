@@ -1,0 +1,209 @@
+# What an unpacked candidate installer must contain.
+#
+# Read by scripts/check_bundle_contents.py. The official installers (Windows Inno
+# Setup / macOS dmg) are built outside this repository; that pipeline runs the
+# script on its unpacked candidate before signing. This repository keeps this file
+# and the script in step with the source.
+#
+# Each [[entry]]:
+#   group        kernel | pack | desktop. The script can check one group at a time
+#                (`--group kernel` is what pyinstaller.yml runs on its own output).
+#   paths        Paths relative to the group's root. The entry passes when ANY of them
+#                exists. A trailing "/" means "must be a directory". Glob characters
+#                (* ? [) are matched with pathlib's glob.
+#   inside       Optional. "kernel-executable" means the path is embedded inside the
+#                kernel executable (PyInstaller --add-data) rather than lying on disk;
+#                the script reads the PyInstaller archive's table of contents.
+#   platforms    Optional subset of windows / macos / linux. Absent = all.
+#   provided_by  Who puts the file there: "pyinstaller.yml", "nuitka.yml" (this
+#                repository's executables) or "external-installer" (outside
+#                this repository). Required; the script refuses an entry without it.
+#   why          One line: what breaks when it is missing.
+#
+# Group roots default to the unpacked directory itself. When the installer puts a
+# group elsewhere, pass `--root pack=<dir>` (relative to the unpacked directory, or
+# absolute). In the Windows installed layout the pack is the application directory
+# itself (`--default-agent {app}`, see src/psi_agent/gateway/AGENTS.md).
+
+schema = 1
+
+# --- kernel ---------------------------------------------------------------------
+
+[[entry]]
+group = "kernel"
+paths = ["psi-agent.exe"]
+platforms = ["windows"]
+provided_by = ["pyinstaller.yml", "nuitka.yml"]
+why = "the kernel executable; nothing starts without it"
+
+[[entry]]
+group = "kernel"
+# PyInstaller --onefile writes `psi-agent`; Nuitka --mode=app on macOS writes
+# `psi-agent.app`.
+paths = ["psi-agent", "psi-agent.app/"]
+platforms = ["macos", "linux"]
+provided_by = ["pyinstaller.yml", "nuitka.yml"]
+why = "the kernel executable; nothing starts without it"
+
+[[entry]]
+group = "kernel"
+inside = "kernel-executable"
+paths = ["psi_agent/gateway/desktop/spa-v2/dist/index.html"]
+provided_by = ["pyinstaller.yml", "nuitka.yml"]
+why = "the Web Console SPA; without it the Gateway runs but serves no UI"
+
+[[entry]]
+group = "kernel"
+inside = "kernel-executable"
+paths = ["psi_agent/i18n/zh-CN.json"]
+provided_by = ["pyinstaller.yml"]
+why = "UI strings; PyInstaller only bundles them through --add-data"
+
+# --- pack (agents/desktop) -------------------------------------------------------
+# The kernel detects an agent pack by `tools/` + `skills/` (psi_agent._workspace_paths);
+# system.py is exec'd by path, so it is not in any import graph and only this list
+# notices when it is missing.
+
+[[entry]]
+group = "pack"
+paths = ["systems/system.py"]
+provided_by = ["external-installer"]
+why = "system prompt and turn hooks; a missing file silently degrades to the default no-op"
+
+[[entry]]
+group = "pack"
+paths = ["tools/"]
+provided_by = ["external-installer"]
+why = "tools/ + skills/ is how the kernel recognises the pack"
+
+[[entry]]
+group = "pack"
+paths = ["skills/"]
+provided_by = ["external-installer"]
+why = "tools/ + skills/ is how the kernel recognises the pack"
+
+[[entry]]
+group = "pack"
+paths = ["AGENTS.md"]
+provided_by = ["external-installer"]
+why = "prompt template read by systems/system.py"
+
+[[entry]]
+group = "pack"
+paths = ["pyproject.toml"]
+provided_by = ["external-installer"]
+why = "declares the pack's third-party dependencies"
+
+# --- desktop resources -----------------------------------------------------------
+# The icon file is passed as `--icon`; the Gateway uses the same file for the tray,
+# the webview window and /favicon.ico. The SPA's own icon is inside dist/ (kernel
+# group above).
+
+[[entry]]
+group = "desktop"
+paths = ["haitun.ico"]
+platforms = ["windows"]
+provided_by = ["external-installer"]
+why = "tray / window / favicon icon passed as --icon; --tray and --webview refuse to start without it"
+
+[[entry]]
+group = "desktop"
+paths = ["*.app/Contents/Resources/*.icns"]
+platforms = ["macos"]
+provided_by = ["external-installer"]
+why = "application icon of the macOS bundle"
+
+# --- executable tool inventory ----------------------------------------------------
+# An [[entry]] only checks that the tools/ directory exists. It still passes when the
+# tools inside are swapped: adding an unlisted tool or deleting tools/write.py gives
+# 0 errors and exit 0, yet ToolRegistry discovers and runs whatever is there. So the
+# set of tools is registered separately.
+#
+# Each [[inventory]]:
+#   group  kernel | pack | desktop; sets the root that dir is relative to (as --root).
+#   dir    tool directory, relative to the group's root.
+#   tools  the exact set of tool file names allowed in that directory, no more, no fewer.
+#          Discovery matches the kernel: glob("*.py") minus names starting with "_"
+#          (ToolRegistry._load_from_dir / _tool_index._iter_tool_files), so
+#          _helper_env.py, EXPOSED.txt and helpers/ are not tools and are not listed.
+#   why    One line: what breaks when the set changes.
+#
+# Edit this list by hand when adding or removing a tool, so the change shows up in the
+# diff. The checker never writes it back: `--print-inventory pack=tools` prints the
+# current state for pasting, and a person decides whether to adopt it. A checker that
+# rewrites its own baseline would always agree with itself.
+[[inventory]]
+group = "pack"
+dir = "tools"
+tools = [
+  "background_start.py",
+  "background_stop.py",
+  "bash.py",
+  "browser.py",
+  "c_drive_cleanup.py",
+  "canvas.py",
+  "clarify.py",
+  "computer_use.py",
+  "describe_image.py",
+  "discord.py",
+  "discord_admin.py",
+  "edit.py",
+  "fetch.py",
+  "find_files.py",
+  "generate_image.py",
+  "github.py",
+  "goal.py",
+  "haibao_ask.py",
+  "haibao_list_datasets.py",
+  "list_dir.py",
+  "llm_wiki.py",
+  "memory_add.py",
+  "memory_answer_context.py",
+  "memory_search.py",
+  "method_manage.py",
+  "policy_query.py",
+  "powershell.py",
+  "profile_tools.py",
+  "python_run.py",
+  "read.py",
+  "read_document.py",
+  "read_pdf.py",
+  "review_search.py",
+  "run_method.py",
+  "saving_calc.py",
+  "saving_facts.py",
+  "saving_login.py",
+  "saving_read.py",
+  "schedule_manage.py",
+  "search.py",
+  "search_content.py",
+  "secret_scrub.py",
+  "session_keyword_search.py",
+  "session_status.py",
+  "session_task_search.py",
+  "sessions_create.py",
+  "sessions_export.py",
+  "sessions_handoff.py",
+  "sessions_history.py",
+  "sessions_list.py",
+  "share_brief_guard.py",
+  "skill_manage.py",
+  "speech_to_text.py",
+  "subagent_chat.py",
+  "subagent_plan.py",
+  "subagent_wait.py",
+  "subsidy_calc.py",
+  "text_to_speech.py",
+  "todo.py",
+  "tool_describe.py",
+  "tool_search.py",
+  "tool_search_code.py",
+  "trigger_manage.py",
+  "voucher_clues.py",
+  "voucher_rules.py",
+  "write.py",
+  "write_excel.py",
+  "write_word.py",
+  "x_search.py",
+]
+why = "the executable tools the pack exposes to the model; a missing one is a feature the user no longer has, an extra one is unreviewed code the model can discover and run"

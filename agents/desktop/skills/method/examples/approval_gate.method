@@ -1,0 +1,31 @@
+const marker: Artifact;
+const decision: Artifact;
+const effect_status: Artifact;
+
+const ask: Step;
+const gate: Step;
+
+const approver: Human, Executor;
+const effect_program: Program, Executor;
+
+method approval_gate {
+  input_method(approval_gate) == [marker];
+
+  consumes(ask) == [marker];
+  produces(ask) == [decision];
+
+  consumes(gate) == [decision];
+  produces(gate) == [effect_status];
+
+  output_method(approval_gate) == [effect_status];
+
+  step_executor(ask) == approver;
+  step_executor(gate) == effect_program;
+  program_path(effect_program) == "./skills/method/examples/approval_effect.py";
+
+  step_name(ask) == "Decide";
+  step_instruction(ask) == "Ask whether to apply the protected effect. Bind the answer to decision. approve applies it; reject does not.";
+
+  step_name(gate) == "Apply If Allowed";
+  step_instruction(gate) == "Read decision. Write the effect file only when decision is approve. Any other answer exits without writing it.";
+}

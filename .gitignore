@@ -1,0 +1,48 @@
+# Python runtime artifacts
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# Virtualenvs and tool caches
+.venv/
+.ruff_cache/
+.pytest_cache/
+.coverage
+
+# Result symlink from a nix build (flake.nix)
+/result
+
+# pytest's basetemp fallback directory: when the machine's system TEMP is
+# unusable, pytest writes the whole temp tree into the repo root (on Windows as
+# `pytest-of-<user>/`). That is a run artifact, not content; left untracked, a
+# single run puts thousands of files in `git status`.
+/pytest-of-*/
+
+# State snapshots left behind by running the Gateway locally. These contain
+# api_key values in cleartext and must never be committed.
+# The wildcard suffix matters: running several local environments at once keeps
+# them apart as `.tmp-dev-<name>/` (e.g. `.tmp-dev-second/`), and hardcoding a single
+# name would quietly leave the second environment's state as an untracked file.
+state/
+.tmp-dev*/
+
+# Local credential files. Cleartext secrets, never commit.
+.env
+.env.local
+.env.*.local
+
+# Where python_run drops temporary scripts. It lives in the workspace rather than
+# system temp so that a hard-killed run leaves its evidence behind; on the normal
+# path each run deletes its own, so the directory is often empty.
+.psi-scratch/
+
+# Local agent worktrees and macOS folder metadata.
+/.claude/
+.DS_Store
+
+# Local unix sockets and Git-Bash crash dumps. Run artifacts, not build output.
+*.sock
+*.stackdump

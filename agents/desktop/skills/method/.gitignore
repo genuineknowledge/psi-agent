@@ -1,0 +1,5 @@
+/node_modules/
+method/generated/__pycache__/
+method/generated/**/*.pyc
+method/generated/*.interp
+method/generated/*.tokens
