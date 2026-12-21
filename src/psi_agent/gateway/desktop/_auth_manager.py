@@ -57,7 +57,7 @@ _DEFAULT_PREFIX = "/auth"
 
 # The cloud auth service address is not hardcoded. For the sources see
 # ``psi_agent._cloud_endpoints``: official builds inject
-# ``_official_defaults.json``; self-hosted / open-source builds use
+# ``_official_defaults.json``; self-hosted builds use
 # ``PSI_AUTH_ENDPOINT``. All empty = auth is off (Gateway does not mount
 # /auth/*), which is fail-closed rather than an error.
 def resolve_endpoint(raw: str = "") -> str:

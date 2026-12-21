@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Adopted [MIT + NO CLAUDE (MITNC-1.0)](LICENSE.md) for the project's own work. The v0.1.0 release remains under MIT. Third-party licenses and the brand exclusions are unchanged.
+
 ## [0.1.0] - 2026-11-30
 
 First public release.
@@ -32,4 +38,5 @@ First public release.
 
 - The desktop Gateway serves only the static frontend and `/health` to callers that are not the local user. Every other route needs a loopback peer, a loopback `Host` and no `Origin` other than the Gateway's own, which also blocks DNS rebinding and cross-site requests.
 
+[Unreleased]: https://github.com/genuineknowledge/psi-agent/compare/v0.1.0...main
 [0.1.0]: https://github.com/genuineknowledge/psi-agent/releases/tag/v0.1.0

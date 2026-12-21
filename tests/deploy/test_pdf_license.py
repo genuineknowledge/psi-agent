@@ -1,8 +1,7 @@
 """Gate the PDF backend: PyMuPDF (AGPL) must not come back.
 
-The product ships under MIT and PyMuPDF is AGPL; both packaging pipelines
-bundle dependencies statically. This test fails if a change adds it to the
-runtime dependency set or the packaging flags.
+Both packaging pipelines bundle dependencies statically. This test fails
+if a change adds PyMuPDF to the runtime dependencies or packaging flags.
 """
 
 from __future__ import annotations

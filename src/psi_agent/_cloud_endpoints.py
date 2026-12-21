@@ -4,7 +4,7 @@ The product talks to two endpoints that belong to the deployment, not to the
 code: the account service (login) and its LLM forwarder (free model). Official
 builds inject the origin into ``_official_defaults.json`` and
 ``spa-v2/.env.production.local`` via ``scripts/gen_official_defaults.py``; the
-open-source tree ships an empty ``{}`` and self-hosted deployments set the
+public repository ships an empty ``{}`` and self-hosted deployments set the
 environment variables below.
 
 Precedence:

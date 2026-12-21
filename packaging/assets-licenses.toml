@@ -29,21 +29,21 @@
 path = "src/psi_agent/gateway/desktop/spa-v2/public/haitun-dolphin.png"
 kind = "image (Haitun logo, SPA icon)"
 source = "The copyright holder's own brand asset"
-license = "Proprietary, all rights reserved by the copyright holder; not covered by the MIT grant"
+license = "Proprietary, all rights reserved by the copyright holder. Excluded from MITNC-1.0."
 evidence = "NOTICE.md; docs/redistribution.md"
 
 [[asset]]
 path = "tests/fixtures/pdf/text-layer-3p.pdf"
 kind = "test data"
 source = "Generated with matplotlib by scripts/gen_pdf_fixtures.py; embeds a DejaVu Sans glyph subset"
-license = "Generated in this repository (MIT); embedded glyphs under the DejaVu Fonts License (derived from Bitstream Vera, permits embedding and redistribution)"
+license = "Generated in this repository (MITNC-1.0); embedded glyphs under the DejaVu Fonts License (derived from Bitstream Vera, permits embedding and redistribution)"
 evidence = "scripts/gen_pdf_fixtures.py; LICENSE.md; https://dejavu-fonts.github.io/License.html"
 
 [[asset]]
 path = "tests/fixtures/pdf/image-only-2p.pdf"
 kind = "test data"
 source = "Generated with matplotlib by scripts/gen_pdf_fixtures.py; no text layer"
-license = "Generated in this repository (MIT)"
+license = "Generated in this repository (MITNC-1.0)"
 evidence = "scripts/gen_pdf_fixtures.py; LICENSE.md"
 
 [[asset]]

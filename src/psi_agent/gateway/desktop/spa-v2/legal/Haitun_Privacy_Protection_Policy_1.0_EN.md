@@ -1,5 +1,5 @@
 **Haitun Agent Privacy Protection Policy (V1.0)**
-**Open-Source Distribution Notice: This file is the official privacy protection policy of Hefei Genuine Knowledge Artificial Intelligence Application Software Co., Ltd. and applies only to the Haitun Agent service operated by Hefei Genuine Knowledge. Forks, modified versions, and redistributions of this repository are not covered by this Policy; their users are not bound by it and may not invoke it.**
+**Source Distribution Notice: This file is the official privacy protection policy of Hefei Genuine Knowledge Artificial Intelligence Application Software Co., Ltd. and applies only to the Haitun Agent service operated by Hefei Genuine Knowledge. Forks, modified versions, and redistributions of this repository are not covered by this Policy; their users are not bound by it and may not invoke it.**
 Last Updated: 2026-08-13
 Effective Date: 2026-08-13
 This English version is provided for reference only. In the event of any discrepancy, the Chinese version shall prevail.

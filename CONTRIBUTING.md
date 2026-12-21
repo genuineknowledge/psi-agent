@@ -45,4 +45,6 @@ Everything a pull request is judged on runs from this repository. Official insta
 
 Maintaining this project is not anyone's full-time job. We read every issue and pull request, but we do not promise a response time, a fix, or a merge. Silence does not mean rejection. If a problem blocks you, say so in the issue; that affects priority but is still not a promise.
 
-You are free to fork, modify and publish under the [MIT license](LICENSE.md).
+## License
+
+[MIT + NO CLAUDE (MITNC-1.0)](LICENSE.md) governs forks, modifications and redistribution. Review the exclusions in Section 2 and the [redistribution guide](docs/redistribution.md) before sharing your changes.

@@ -22,7 +22,7 @@ export const PLACEHOLDER_API_KEY = 'haitun-default'
  * Cloud free-model base URL, injected at build time.
  *
  * Official builds write `VITE_CLOUD_BASE_URL` via
- * `scripts/gen_official_defaults.py`; open-source/self-hosted builds leave it
+ * `scripts/gen_official_defaults.py`; local and self-hosted builds leave it
  * empty, and the free-model entry is hidden instead of sending a request to a
  * domain the deployment does not own.
  *

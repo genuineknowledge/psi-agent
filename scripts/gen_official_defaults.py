@@ -10,7 +10,7 @@ It writes two build-time artifacts:
   ``psi_agent._cloud_endpoints`` (auth endpoint + free-model base URL).
 * ``src/psi_agent/gateway/desktop/spa-v2/.env.production.local`` — read by Vite.
 
-With no origin (open-source / self-hosted builds) it writes empty values, which
+With no origin (local or self-hosted builds) it writes empty values, which
 means auth is not mounted and the SPA hides the free-model entry. It never
 invents a fallback domain.
 """
