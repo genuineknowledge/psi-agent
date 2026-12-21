@@ -27,6 +27,7 @@ import subprocess
 import sys
 import tarfile
 from collections.abc import Callable
+from email.parser import BytesHeaderParser
 from pathlib import Path
 
 import anyio
@@ -100,6 +101,21 @@ def _git_ls_files(root: Path) -> set[str]:
 
 def _untracked_members(members: list[str], tracked: set[str]) -> list[str]:
     return [m for m in members if m not in tracked and m not in BUILD_OUTPUT and not m.startswith(SPA_DIST)]
+
+
+def test_sdist_license_matches_distribution_metadata(built_sdist: Path) -> None:
+    """Package indexes and recipients of the archive must see the same license."""
+    with tarfile.open(built_sdist) as tf:
+        top = tf.getnames()[0].split("/", 1)[0]
+        info = tf.extractfile(f"{top}/PKG-INFO")
+        assert info is not None
+        metadata = BytesHeaderParser().parsebytes(info.read())
+        assert metadata["License-Expression"] == "LicenseRef-MITNC-1.0"
+        assert not any(c.startswith("License ::") for c in metadata.get_all("Classifier", []))
+        assert set(metadata.get_all("License-File", [])) == {"LICENSE.md", "NOTICE.md", "THIRD_PARTY_NOTICES.md"}
+        license_file = tf.extractfile(f"{top}/LICENSE.md")
+        assert license_file is not None
+        assert b"SPDX-License-Identifier: LicenseRef-MITNC-1.0" in license_file.read().splitlines()
 
 
 def test_sdist_members_are_tracked_files(built_sdist: Path) -> None:

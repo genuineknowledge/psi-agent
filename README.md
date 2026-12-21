@@ -3,7 +3,7 @@
 [![CI](https://github.com/genuineknowledge/psi-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/genuineknowledge/psi-agent/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/psi-agent)](https://pypi.org/project/psi-agent/)
 [![Python](https://img.shields.io/pypi/pyversions/psi-agent)](https://pypi.org/project/psi-agent/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE.md)
+[![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-red)](LICENSE.md)
 
 > [English](README_en.md)
 
@@ -267,4 +267,6 @@ bot 可以收发文字、图片和文档，回复时通过编辑同一条消息�
 
 ## 许可
 
-[MIT](LICENSE.md)。第三方组件见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+本版本采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE.md)，源码公开。许可证不向 Anthropic 及第 2 条列出的其他主体授予权利。再分发时须保留版权声明、许可声明和第 2 条的限制。
+
+[v0.1.0](https://github.com/genuineknowledge/psi-agent/blob/v0.1.0/LICENSE.md) 仍适用 MIT 许可证。第三方组件保留[各自的许可](THIRD_PARTY_NOTICES.md)，品牌标识的使用范围见 [NOTICE.md](NOTICE.md)。

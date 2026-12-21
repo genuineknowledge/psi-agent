@@ -3,7 +3,7 @@
 [![CI](https://github.com/genuineknowledge/psi-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/genuineknowledge/psi-agent/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/psi-agent)](https://pypi.org/project/psi-agent/)
 [![Python](https://img.shields.io/pypi/pyversions/psi-agent)](https://pypi.org/project/psi-agent/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE.md)
+[![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-red)](LICENSE.md)
 
 > [中文](README.md)
 
@@ -267,4 +267,6 @@ Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers 
 
 ## License
 
-[MIT](LICENSE.md). Third-party components are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+This version uses the source-available [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE.md). It grants no rights to Anthropic or the other parties defined in Section 2. Redistributors must preserve the copyright and permission notices and the restrictions in Section 2.
+
+[v0.1.0](https://github.com/genuineknowledge/psi-agent/blob/v0.1.0/LICENSE.md) remains under MIT. Third-party components retain [their own licenses](THIRD_PARTY_NOTICES.md). See [NOTICE.md](NOTICE.md) for the brand terms.

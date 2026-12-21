@@ -8,11 +8,11 @@ dynamic = ["version"]
 description = "Process-isolated agent framework: AI, Session and Channel run as separate processes joined by sockets."
 readme = "README.md"
 authors = [{name = "Hao Zhang", email = "hzhangxyz@outlook.com"}]
-license = {text = "MIT"}
+license = "LicenseRef-MITNC-1.0"
+license-files = ["LICENSE.md", "NOTICE.md", "THIRD_PARTY_NOTICES.md"]
 requires-python = ">=3.12"
 classifiers = [
     "Development Status :: 3 - Alpha",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",

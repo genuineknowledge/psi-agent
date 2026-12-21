@@ -4,7 +4,11 @@ For anyone redistributing this repository or something built from it.
 
 ## This repository's license
 
-The code in this repository is under the [MIT license](../LICENSE.md), copyright Hefei Genuine Knowledge Artificial Intelligence Application Software Co., Ltd. MIT lets anyone redistribute and modify it.
+Hefei Genuine Knowledge Artificial Intelligence Application Software Co., Ltd licenses its work in this version under the source-available [MIT + NO CLAUDE License (MITNC-1.0)](../LICENSE.md). The [v0.1.0 release](https://github.com/genuineknowledge/psi-agent/blob/v0.1.0/LICENSE.md) remains under MIT.
+
+- Section 2 excludes Anthropic and the other parties it defines. It also reserves text and data mining rights against them.
+- Include the copyright notice, permission notice and Section 2 in all copies or substantial portions. Section 2 continues to apply to redistributions, sublicenses and derivative works.
+- Section 2(c) permits independent users to choose their own tools for their own non-Anthropic purposes. This grants Anthropic no rights to the work.
 
 The copyright holder does not grant redistribution rights for third-party material. To redistribute a third-party component, follow that component's own license.
 
@@ -28,7 +32,7 @@ The copyright holder does not grant redistribution rights for third-party materi
 | Third-party service credentials (Haibao ChatBI, iFLYTEK speech, multimodal models) | `agents/desktop/.env.*.example` templates | Apply to each provider |
 | Installer definitions, installer artwork, signing certificates | Not included; the copyright holder builds official installers outside this repository | Write your own; see [Packaging and official installers](reference_en.md#packaging-and-official-installers) |
 
-**Trademarks.** The company name, the Haitun name and the Haitun logo (`spa-v2/public/haitun-dolphin.png`) are not licensed under MIT; [NOTICE.md](../NOTICE.md) states the exclusion. Redistributions and derivative works must not use them to suggest affiliation with or endorsement by the copyright holder.
+**Trademarks.** The company name, the Haitun name and the Haitun logo (`spa-v2/public/haitun-dolphin.png`) are excluded from MITNC-1.0 under [NOTICE.md](../NOTICE.md). Redistributions and derivative works must not use them to suggest affiliation with or endorsement by the copyright holder.
 
 ## Downloaded at run time
 
